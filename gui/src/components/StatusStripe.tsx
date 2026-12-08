@@ -40,7 +40,7 @@ export function StatusStripe({
       className="flex h-8 items-center justify-between gap-4 border-t border-border bg-card px-4 text-nano text-muted-foreground"
     >
       <span className="truncate">{text}</span>
-      <span className="shrink-0 tabular-nums">
+      <span className="shrink-0 font-mono tabular-nums">
         {state.elapsedMs !== null ? `${state.elapsedMs}ms` : ""}
       </span>
     </footer>

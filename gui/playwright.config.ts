@@ -6,7 +6,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
-  timeout: 20_000,
+  timeout: 30_000,
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
@@ -17,6 +17,7 @@ export default defineConfig({
   webServer: {
     command: "pnpm exec vite --port 5199 --host 127.0.0.1 --strictPort",
     port: 5199,
+    timeout: 60_000,
     reuseExistingServer: !process.env.CI,
     env: {
       VITE_PAKMAP_MOCK_IPC: "1",

@@ -1,10 +1,10 @@
-// Detail pane — title + badges row, meta fields, AUR popularity, description,
-// dependency metadata (resolved for installed rows via package_info). The pane
-// becomes a slide-in overlay below the content breakpoint (container query in
-// App grid).
-import { Copy, ExternalLink, X } from "lucide-react";
+// Detail pane — title + copy name + badges row, meta fields, AUR popularity,
+// description, dependency metadata (progressive disclosure past 12 items),
+// and per-source actions. The pane becomes a slide-in overlay below 1020px.
+import { Check, Copy, ExternalLink, X } from "lucide-react";
 import { useEffect, useState, type ReactElement } from "react";
 import { getPackageInfo, normalizeGuiError, openPackageUrl } from "../lib/ipc";
+import { primaryPackageAction } from "../lib/packageActions";
 import type { OpRequest, PackageDto } from "../types";
 import { badgeLabels } from "./badges";
 import { PkgbuildSection } from "./PkgbuildSection";
@@ -22,24 +22,37 @@ export interface PaneActions {
   onAction: (request: OpRequest, confirm: ConfirmSpec) => void;
 }
 
-function Field({ k, v }: { k: string; v: React.ReactNode }) {
+function Field({
+  k,
+  v,
+  mono = false,
+}: {
+  k: string;
+  v: React.ReactNode;
+  mono?: boolean;
+}) {
   if (v === null || v === "" || v === undefined) return null;
   return (
-    <div className="flex gap-3 border-b border-border/60 py-1.5 text-xs last:border-none">
+    <div className="flex gap-3 border-b border-border-subtle py-1.5 text-xs last:border-none">
       <span className="w-28 shrink-0 text-muted-foreground">{k}</span>
-      <span className="min-w-0 break-words">{v}</span>
+      <span className={`min-w-0 break-words ${mono ? "font-mono tabular-nums" : ""}`}>{v}</span>
     </div>
   );
 }
 
 /**
- * v0.9: package-URL row — label + "open in browser" / "copy" actions. The
- * open path goes through the Rust-validated command (untrusted AUR/package
- * metadata never reaches the opener unvalidated); a blocked URL surfaces the
- * rejection inline with copy as the fallback.
+ * v0.9: package-URL row — label + "open in browser" / "copy" actions with
+ * inline "Copied" confirmation feedback (v0.13).
  */
 function UrlField({ url, name }: { url: string; name: string }) {
   const [blocked, setBlocked] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setCopied(false);
+    setBlocked(null);
+  }, [url]);
+
   const open = async () => {
     try {
       await openPackageUrl(name, url);
@@ -48,34 +61,45 @@ function UrlField({ url, name }: { url: string; name: string }) {
       setBlocked(normalizeGuiError(e).message);
     }
   };
+
+  const copy = () => {
+    void navigator.clipboard?.writeText(url).catch(() => {});
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+
   return (
     <>
-      <div className="flex gap-3 border-b border-border/60 py-1.5 text-xs">
+      <div className="flex items-center gap-3 border-b border-border-subtle py-1.5 text-xs">
         <span className="w-28 shrink-0 text-muted-foreground">url</span>
-        <span className="min-w-0 flex-1 break-all">{url}</span>
+        <span className="min-w-0 flex-1 break-all font-mono text-nano">{url}</span>
         <span className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             aria-label={`Open homepage: ${url}`}
             title="Open in browser"
             onClick={() => void open()}
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground"
           >
             <ExternalLink size={14} aria-hidden="true" />
           </button>
           <button
             type="button"
             aria-label={`Copy homepage URL: ${url}`}
-            title="Copy URL"
-            onClick={() => void navigator.clipboard.writeText(url)}
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground"
+            title={copied ? "Copied!" : "Copy URL"}
+            onClick={copy}
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground"
           >
-            <Copy size={14} aria-hidden="true" />
+            {copied ? (
+              <Check size={14} aria-hidden="true" className="text-accent" />
+            ) : (
+              <Copy size={14} aria-hidden="true" />
+            )}
           </button>
         </span>
       </div>
       {blocked && (
-        <p className="mt-1.5 rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-2xs text-destructive">
+        <p className="mt-1.5 rounded border border-destructive/40 bg-destructive-soft px-2 py-1 text-2xs text-destructive">
           {blocked}
         </p>
       )}
@@ -90,17 +114,44 @@ function fmtDate(epochSecs: number | null): string | null {
   return d.toISOString().slice(0, 10);
 }
 
+const DEP_PREVIEW_LIMIT = 12;
+
 function DepList({ title, list }: { title: string; list: string[] | null }) {
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [list]);
+
   if (!list || list.length === 0) return null;
+  const hiddenCount = list.length - DEP_PREVIEW_LIMIT;
+  const visible = expanded || hiddenCount <= 0 ? list : list.slice(0, DEP_PREVIEW_LIMIT);
+
   return (
-    <div className="mt-3">
-      <h4 className="mb-1 text-nano font-semibold uppercase tracking-wider text-muted-foreground">
-        {title}
-        <span className="ml-1.5 font-normal normal-case">{list.length}</span>
-      </h4>
+    <div className="mt-3.5">
+      <div className="mb-1.5 flex items-center justify-between">
+        <h4 className="text-nano font-semibold uppercase tracking-wider text-muted-foreground">
+          {title}
+          <span className="ml-1.5 font-mono font-normal normal-case tabular-nums">
+            {list.length}
+          </span>
+        </h4>
+        {hiddenCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setExpanded((e) => !e)}
+            className="cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium text-accent-secondary transition-colors hover:bg-card-muted"
+          >
+            {expanded ? "Show less" : `Show all ${list.length}`}
+          </button>
+        )}
+      </div>
       <ul className="flex flex-wrap gap-1.5">
-        {list.map((d) => (
-          <li key={d} className="rounded bg-card-muted px-1.5 py-0.5 text-nano">
+        {visible.map((d) => (
+          <li
+            key={d}
+            className="rounded-md border border-border-subtle bg-card-muted px-1.5 py-0.5 font-mono text-nano text-foreground"
+          >
             {d}
           </li>
         ))}
@@ -120,10 +171,12 @@ export function DetailPane({
 }) {
   const [full, setFull] = useState<PackageDto | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
+  const [nameCopied, setNameCopied] = useState(false);
 
   useEffect(() => {
     setFull(null);
     setInfoError(null);
+    setNameCopied(false);
     if (!selection.pkg.installed) return; // remote rows carry their metadata
     let live = true;
     getPackageInfo(selection.pkg.name)
@@ -142,21 +195,51 @@ export function DetailPane({
   const votes = merged.votes ?? selection.pkg.votes;
   const badges = badgeLabels(merged).filter((b) => b !== "OOD" && b !== "ORPHAN");
 
+  const copyName = () => {
+    void navigator.clipboard?.writeText(merged.name).catch(() => {});
+    setNameCopied(true);
+    window.setTimeout(() => setNameCopied(false), 1800);
+  };
+
   return (
     <aside
       aria-label="Package detail"
       tabIndex={-1}
       className="h-full overflow-y-auto border-l border-border bg-card outline-none"
     >
-      <header className="sticky top-0 flex items-start justify-between gap-2 border-b border-border bg-card px-4 py-3">
+      <header className="sticky top-0 z-[2] flex items-start justify-between gap-2 border-b border-border bg-card/95 px-4 py-3 backdrop-blur-xs">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold">{merged.name}</h2>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-2xs">
+          <div className="flex items-center gap-1.5">
+            <h2 className="truncate font-mono text-sm font-semibold text-foreground">
+              {merged.name}
+            </h2>
+            <button
+              type="button"
+              aria-label={`Copy package name: ${merged.name}`}
+              title={nameCopied ? "Copied!" : "Copy package name (c)"}
+              onClick={copyName}
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground"
+            >
+              {nameCopied ? (
+                <Check size={13} aria-hidden="true" className="text-accent" />
+              ) : (
+                <Copy size={13} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+          <p className="mt-1 flex flex-wrap items-center gap-1.5 font-mono text-2xs">
+            {merged.installed && (
+              <span className="rounded bg-accent-soft px-1.5 py-0.5 text-accent">[installed]</span>
+            )}
             {merged.out_of_date !== null && (
-              <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-destructive">[OOD]</span>
+              <span className="rounded bg-destructive-soft px-1.5 py-0.5 text-destructive">
+                [OOD]
+              </span>
             )}
             {merged.orphan && (
-              <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-destructive">[ORPHAN]</span>
+              <span className="rounded bg-destructive-soft px-1.5 py-0.5 text-destructive">
+                [ORPHAN]
+              </span>
             )}
             {badges.map((b) => (
               <span
@@ -172,47 +255,48 @@ export function DetailPane({
           type="button"
           aria-label="Close detail"
           onClick={onClose}
-          className="shrink-0 cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
+          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground"
         >
-          <X size={14} aria-hidden="true" />
+          <X size={15} aria-hidden="true" />
         </button>
       </header>
 
       <div className="px-4 py-3">
-        <Field k="version" v={merged.version} />
-        <Field k="repository" v={merged.repo} />
-        <Field k="architecture" v={merged.arch} />
+        {merged.description && (
+          <p className="mb-3 rounded-lg border border-border-subtle bg-background/50 px-3 py-2 text-xs leading-relaxed text-foreground/90">
+            {merged.description}
+          </p>
+        )}
+
+        <Field k="version" v={merged.version} mono />
+        <Field k="repository" v={merged.repo} mono />
+        <Field k="architecture" v={merged.arch} mono />
         {merged.url !== null && merged.url !== "" && (
           <UrlField url={merged.url} name={merged.name} />
         )}
         <Field
           k="popularity"
+          mono
           v={
             votes !== null || merged.popularity !== null ? (
               <>
-                {votes ?? "—"} votes{(merged.popularity !== null && ` · ${merged.popularity.toFixed(2)}`) ?? ""}
+                {votes ?? "—"} votes
+                {(merged.popularity !== null && ` · ${merged.popularity.toFixed(2)}`) ?? ""}
               </>
             ) : null
           }
         />
-        <Field k="maintainer" v={merged.maintainer ?? "—"} />
+        <Field k="maintainer" v={merged.maintainer ?? "—"} mono />
         <Field k="install reason" v={merged.reason} />
-        <Field k="last modified" v={fmtDate(merged.last_modified)} />
+        <Field k="last modified" v={fmtDate(merged.last_modified)} mono />
 
-        {merged.description && (
-          <p className="mt-3 text-xs leading-relaxed text-foreground/90">
-            {merged.description}
-          </p>
-        )}
         {infoError && (
-          <p className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-nano text-destructive">
+          <p className="mt-3 rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2 text-nano text-destructive">
             detail lookup failed: {infoError}
           </p>
         )}
 
-        {actions !== undefined && (
-          <OpActions merged={merged} actions={actions} />
-        )}
+        {actions !== undefined && <OpActions merged={merged} actions={actions} />}
 
         {merged.repo === "aur" && <PkgbuildSection name={merged.name} />}
 
@@ -242,20 +326,11 @@ function OpActions({ merged, actions }: { merged: PackageDto; actions: PaneActio
         key="install"
         type="button"
         disabled={disabled}
-        onClick={() =>
-          onAction(
-            { kind: "install_repo", args: { name: merged.name } },
-            {
-              title: `Install ${merged.name}`,
-              body: [
-                `Installs ${merged.name} ${merged.version} (pkexec pacman -S --needed --noconfirm).`,
-                "The polkit dialog is the confirmation; the transaction runs non-interactively.",
-              ],
-              confirmLabel: "Install",
-            },
-          )
-        }
-        className="cursor-pointer rounded bg-accent-tertiary-strong px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-tertiary/90 disabled:cursor-default disabled:opacity-50"
+        onClick={() => {
+          const action = primaryPackageAction(merged);
+          if (action) onAction(action.req, action.spec);
+        }}
+        className="cursor-pointer rounded-md bg-accent-tertiary-strong px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-tertiary/90 disabled:cursor-default disabled:opacity-50"
       >
         Install
       </button>,
@@ -268,23 +343,13 @@ function OpActions({ merged, actions }: { merged: PackageDto; actions: PaneActio
         key="install-aur"
         type="button"
         disabled={disabled}
-        onClick={() =>
-          onAction(
-            { kind: "install_aur", args: { name: merged.name } },
-            {
-              title: `Build & install ${merged.name} (AUR)`,
-              body: [
-                `Clones ${merged.name}'s PKGBUILD from the AUR, builds with makepkg as your user, then installs: pkexec pacman -U --noconfirm.`,
-                "PKGBUILDs run arbitrary shell code during build — review it on aur.archlinux.org before installing. Cancel applies between phases (clone → build → install) only.",
-              ],
-              danger: true,
-              confirmLabel: "Build & install",
-            },
-          )
-        }
-        className="cursor-pointer rounded bg-accent-tertiary-strong px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-tertiary/90 disabled:cursor-default disabled:opacity-50"
+        onClick={() => {
+          const action = primaryPackageAction(merged);
+          if (action) onAction(action.req, action.spec);
+        }}
+        className="cursor-pointer rounded-md bg-accent-tertiary-strong px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-tertiary/90 disabled:cursor-default disabled:opacity-50"
       >
-        Build & install (AUR)
+        Build &amp; install (AUR)
       </button>,
     );
   }
@@ -295,30 +360,14 @@ function OpActions({ merged, actions }: { merged: PackageDto; actions: PaneActio
         key="flatpak"
         type="button"
         disabled={disabled}
-        onClick={() =>
-          merged.installed
-            ? onAction(
-                { kind: "remove_flatpak", args: { app_id: merged.name } },
-                {
-                  title: `Remove ${merged.name}`,
-                  body: [`flatpak remove --user --noninteractive ${merged.name}.`],
-                  danger: true,
-                  confirmLabel: "Remove",
-                },
-              )
-            : onAction(
-                { kind: "install_flatpak", args: { app_id: merged.name } },
-                {
-                  title: `Install ${merged.name}`,
-                  body: [`flatpak install --user --noninteractive ${merged.name}.`],
-                  confirmLabel: "Install",
-                },
-              )
-        }
+        onClick={() => {
+          const action = primaryPackageAction(merged);
+          if (action) onAction(action.req, action.spec);
+        }}
         className={
           merged.installed
-            ? "cursor-pointer rounded border border-destructive/50 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-default disabled:opacity-50"
-            : "cursor-pointer rounded bg-accent-tertiary-strong px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-tertiary/90 disabled:cursor-default disabled:opacity-50"
+            ? "cursor-pointer rounded-md border border-destructive/50 px-3.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive-soft disabled:cursor-default disabled:opacity-50"
+            : "cursor-pointer rounded-md bg-accent-tertiary-strong px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-tertiary/90 disabled:cursor-default disabled:opacity-50"
         }
       >
         {merged.installed ? "Remove (flatpak)" : "Install (flatpak)"}
@@ -326,29 +375,17 @@ function OpActions({ merged, actions }: { merged: PackageDto; actions: PaneActio
     );
   }
 
-  if (merged.installed) {
+  if (merged.installed && !isFlatpak) {
     buttons.push(
       <button
         key="remove"
         type="button"
         disabled={disabled}
-        onClick={() =>
-          onAction(
-            { kind: "remove", args: { name: merged.name } },
-            {
-              title: `Remove ${merged.name}`,
-              body: [
-                `Removes ${merged.name} and packages that depend on nothing else it pulled in (pkexec pacman -Rs --noconfirm).`,
-                merged.reason === "dependency"
-                  ? "This was installed as a dependency — removing may cascade."
-                  : "Removable dependencies go too; your settings files are kept.",
-              ],
-              danger: true,
-              confirmLabel: "Remove",
-            },
-          )
-        }
-        className="cursor-pointer rounded border border-destructive/50 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-default disabled:opacity-50"
+        onClick={() => {
+          const action = primaryPackageAction(merged);
+          if (action) onAction(action.req, action.spec);
+        }}
+        className="cursor-pointer rounded-md border border-destructive/50 px-3.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive-soft disabled:cursor-default disabled:opacity-50"
       >
         Remove
       </button>,
@@ -358,7 +395,7 @@ function OpActions({ merged, actions }: { merged: PackageDto; actions: PaneActio
   if (buttons.length === 0) return null;
 
   return (
-    <div className="mt-3 border-t border-border/60 pt-3">
+    <div className="mt-3.5 border-t border-border-subtle pt-3">
       <h4 className="mb-2 text-nano font-semibold uppercase tracking-wider text-muted-foreground">
         Actions
       </h4>
@@ -368,7 +405,11 @@ function OpActions({ merged, actions }: { merged: PackageDto; actions: PaneActio
           readonly mode — actions disabled (behavior.readonly in config)
         </p>
       )}
-      {merged.orphan && <p className="mt-1.5 text-2xs text-muted-foreground">orphaned dependency — nothing installed requires it anymore</p>}
+      {merged.orphan && (
+        <p className="mt-1.5 text-2xs text-muted-foreground">
+          orphaned dependency — nothing installed requires it anymore
+        </p>
+      )}
     </div>
   );
 }

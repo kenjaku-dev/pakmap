@@ -71,3 +71,54 @@ test("AUR-checked chip shows a relative age in the stats row", async ({ page }) 
   await expect(chips).toContainText("AUR checked");
   await expect(chips).toContainText(/just now|\d+ ?(s|m|h|d) ?ago/);
 });
+
+// ---------------------------------------------------------------------------
+// v0.13.0 UX pass: Command Palette (Ctrl+K), sort & collapse, quick starters,
+// interactive orphans list + forced re-check in Updates.
+// ---------------------------------------------------------------------------
+
+test("Ctrl+K command palette filters commands and switches tabs", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Filter commands").fill("updates");
+  await dialog.getByLabel("Filter commands").press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("tabpanel", { name: "Updates" })).toBeVisible();
+});
+
+test("sort order reorders AUR rows and section headers collapse/expand", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Search packages").fill("firefox");
+  await page.getByLabel("Search packages").press("Enter");
+  await expect(page.getByRole("status")).toHaveText(/Found 6/, { timeout: 3_000 });
+
+  const sortGroup = page.getByRole("group", { name: "Sort results" });
+  await sortGroup.getByRole("button", { name: "Name" }).click();
+  const aurRows = page.getByRole("listbox", { name: "AUR results" }).getByRole("option");
+  await expect(aurRows.first()).toContainText("firefox-bin");
+
+  await sortGroup.getByRole("button", { name: "Votes" }).click();
+  await expect(aurRows.first()).toContainText("firefox-bin");
+  await expect(aurRows.first()).toContainText("+421");
+
+  const toggle = page.getByRole("button", { name: "Toggle AUR results" });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("listbox", { name: "AUR results" })).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("listbox", { name: "AUR results" })).toBeVisible();
+});
+
+test("updates screen exposes interactive orphan removal and forced re-check", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Updates" }).click();
+  const orphanList = page.getByRole("list", { name: "Orphaned packages list" });
+  await expect(orphanList).toBeVisible();
+  await expect(orphanList.getByRole("button", { name: /Remove orphan / }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Re-check updates" }).click();
+  await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
+});

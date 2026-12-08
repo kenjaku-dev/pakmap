@@ -109,8 +109,8 @@ export function getMaintenanceNote(): Promise<string | null> {
   return gw.getMaintenanceNote();
 }
 
-export function getUpdates(): Promise<UpdatesResult> {
-  return gw.getUpdates();
+export function getUpdates(force = false): Promise<UpdatesResult> {
+  return gw.getUpdates(force);
 }
 
 export function getNews(): Promise<NewsItemDto[]> {

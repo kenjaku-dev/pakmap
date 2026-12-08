@@ -460,11 +460,13 @@ mod tests {
     /// 100×40 geometry is unchanged at this size, so only the new row moved.
     /// 0.12 TUI phase 4: three theme status roles + `tui.mouse` added three
     /// more catalog rows; geometry at 100×40 is still unchanged.
+    /// 0.13 phase 2: `theme.preset` added one Appearance row; geometry at
+    /// 100×40 stays unchanged.
     #[test]
     fn settings_modal_render_is_byte_identical_through_the_split() {
         let (_, hash) = modal_render();
         assert_eq!(
-            hash, 0xe96e_5ef8_faae_1e01,
+            hash, 0x8b27_f019_0817_fc12,
             "the settings modal render changed during the ui.rs split"
         );
     }

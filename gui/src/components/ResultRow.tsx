@@ -1,6 +1,7 @@
-// ResultRow — dense single-line row (12px rhythm, 8px grid). One signal per
-// slot: repo tag, badges, truncated description. Rows are listbox options with
-// roving tabindex; focus and scroll are driven by the App selection effect.
+// ResultRow — scannable desktop row with dual-font visual hierarchy:
+// monospace for package name, tabular version, source chip and AUR metrics;
+// sans-serif for the description. No nested interactive controls inside
+// role="option" (WCAG/axe nested-interactive rule).
 import type { LegStage, PackageDto } from "../types";
 import { badgeLabels } from "./badges";
 
@@ -20,6 +21,8 @@ interface ResultRowProps {
 
 export function ResultRow({ rowKey, leg, pkg, selected, onSelect }: ResultRowProps) {
   const badges = badgeLabels(pkg);
+  const showAurSignal = leg === "aur" && (pkg.votes !== null || pkg.popularity !== null);
+
   return (
     <div
       role="option"
@@ -29,25 +32,49 @@ export function ResultRow({ rowKey, leg, pkg, selected, onSelect }: ResultRowPro
       aria-selected={selected}
       onClick={onSelect}
       className={
-        "row-in flex h-6 w-full cursor-pointer items-center gap-3 rounded-md border px-2 transition-colors " +
+        "row-in group flex min-h-8 w-full cursor-pointer items-center gap-2.5 rounded-md border px-2.5 py-1 transition-colors " +
         (selected
-          ? "border-accent-secondary bg-accent-secondary/10"
-          : "border-transparent hover:border-border hover:bg-card")
+          ? "border-accent-secondary bg-accent-secondary-soft"
+          : "border-transparent hover:border-border-subtle hover:bg-card")
       }
       title={pkg.description ?? pkg.name}
     >
-      <span className="min-w-44 truncate font-medium text-foreground">{pkg.name}</span>
-      <span className="min-w-20 shrink-0 text-muted-foreground">{pkg.version}</span>
+      <span className="min-w-44 max-w-60 shrink-0 truncate font-mono text-xs font-semibold text-foreground">
+        {pkg.name}
+      </span>
+      <span className="min-w-20 max-w-28 shrink-0 truncate font-mono text-nano tabular-nums text-muted-foreground">
+        {pkg.version}
+      </span>
       <span
-        className={`shrink-0 rounded bg-card-muted px-1.5 text-2xs uppercase tracking-wider ${LEG_TONE[leg]}`}
+        className={`shrink-0 rounded border border-border-subtle bg-card-muted px-1.5 py-0.5 font-mono text-2xs uppercase tracking-wider ${LEG_TONE[leg]}`}
       >
         {pkg.repo}
       </span>
-      {pkg.installed && <span className="shrink-0 text-2xs text-accent">[installed]</span>}
-      {badges.length > 0 && (
-        <span className="shrink-0 text-2xs text-destructive">[{badges.join("][")}]</span>
+      {pkg.installed && (
+        <span className="shrink-0 font-mono text-2xs font-semibold text-accent">
+          [installed]
+        </span>
       )}
-      <span className="truncate text-muted-foreground">{pkg.description ?? ""}</span>
+      {badges.length > 0 && (
+        <span className="shrink-0 font-mono text-2xs font-semibold text-destructive">
+          [{badges.join("][")}]
+        </span>
+      )}
+      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+        {pkg.description ?? ""}
+      </span>
+      {showAurSignal && (
+        <span
+          className="hidden shrink-0 rounded bg-card-muted px-1.5 py-0.5 font-mono text-2xs tabular-nums text-muted-foreground sm:inline-block"
+          aria-label={
+            pkg.votes !== null ? `${pkg.votes} AUR votes` : "AUR popularity"
+          }
+        >
+          {pkg.votes !== null ? `+${pkg.votes}` : ""}
+          {pkg.votes !== null && pkg.popularity !== null ? " · " : ""}
+          {pkg.popularity !== null ? pkg.popularity.toFixed(1) : ""}
+        </span>
+      )}
     </div>
   );
 }

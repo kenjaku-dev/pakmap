@@ -34,6 +34,9 @@ fn default_tab_selected() -> String {
 fn default_tab_normal() -> String {
     "dark_gray".into()
 }
+fn default_theme_preset() -> String {
+    "default".into()
+}
 fn default_news_ttl() -> u64 {
     86400
 }
@@ -207,6 +210,8 @@ impl Default for TuiConfig {
 pub struct ThemeConfig {
     #[serde(default)]
     pub no_color: bool,
+    #[serde(default = "default_theme_preset")]
+    pub preset: String,
     pub border_focused: String,
     pub border_unfocused: String,
     pub border_error: String,
@@ -243,6 +248,7 @@ impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
             no_color: false,
+            preset: default_theme_preset(),
             border_focused: "cyan".into(),
             // 0.12 (TUI phase 1, accessibility): dark_gray (#555) on black is
             // ~2.8:1 — below the 3:1 UI / 4.5:1 text floor. gray (#e5e5e5)

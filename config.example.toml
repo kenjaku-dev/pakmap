@@ -34,6 +34,7 @@ poll_ms = 200
 
 [theme]
 no_color = false
+preset = "default"        # default|high-contrast (explicit role keys override it)
 border_focused = "cyan"
 border_unfocused = "gray"
 border_error = "red bold"

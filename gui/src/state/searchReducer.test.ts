@@ -7,6 +7,7 @@ import {
   flattenRows,
   initialSearchState,
   searchReducer,
+  sortPackages,
   type SearchState,
 } from "./searchReducer";
 import type { PackageDto } from "../types";
@@ -143,5 +144,26 @@ describe("staged search reducer", () => {
     expect(s.error).not.toBeNull();
     s = searchReducer(s, { type: "reset" });
     expect(s).toEqual(initialSearchState);
+  });
+
+  it("sortPackages orders deterministically without mutating input", () => {
+    const a = { ...pkg("zeta", "aur"), votes: 5, popularity: 0.5 };
+    const b = { ...pkg("alpha", "aur"), votes: 100, popularity: 1.2 };
+    const c = { ...pkg("mid", "aur"), votes: 100, popularity: 4.8 };
+    const list = [a, b, c];
+
+    expect(sortPackages(list, "relevance").map((p) => p.name)).toEqual(["zeta", "alpha", "mid"]);
+    expect(sortPackages(list, "name").map((p) => p.name)).toEqual(["alpha", "mid", "zeta"]);
+    expect(sortPackages(list, "votes").map((p) => p.name)).toEqual(["alpha", "mid", "zeta"]);
+    expect(sortPackages(list, "popularity").map((p) => p.name)).toEqual(["mid", "alpha", "zeta"]);
+    expect(list.map((p) => p.name)).toEqual(["zeta", "alpha", "mid"]);
+  });
+
+  it("flattenRows skips collapsed legs and respects sort order", () => {
+    let s = beginRun(initialSearchState, 1, "x");
+    s = stage(s, 1, "repo", [pkg("z-repo", "extra"), pkg("a-repo", "extra")], 1_000_010);
+    s = stage(s, 1, "aur", [pkg("b-aur", "aur")], 1_000_020);
+    expect(flattenRows(s, "name", { repo: true }).map((r) => r.pkg.name)).toEqual(["b-aur"]);
+    expect(flattenRows(s, "name").map((r) => r.pkg.name)).toEqual(["a-repo", "z-repo", "b-aur"]);
   });
 });

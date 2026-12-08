@@ -74,6 +74,14 @@ test("shortcuts dialog (modal) passes axe", async ({ page }) => {
   await scan(page);
 });
 
+test("command palette (modal) passes axe", async ({ page }) => {
+  await pinTheme(page, "dark");
+  await page.goto("/");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
+  await scan(page);
+});
+
 test("updates tab passes axe", async ({ page }) => {
   await pinTheme(page, "dark");
   await page.goto("/");

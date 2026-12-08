@@ -1,16 +1,14 @@
 // StagedResults — three group blocks in policy order (Repo → AUR → Flatpak).
-// Each block shows a live count badge and a skeleton while its leg streams;
-// rows are dense single-line (name · version · repo tag · badges), 12px rhythm.
+// Sticky collapsible headers carry live count badges and skeletons while each
+// leg streams; rows are sorted per the active sort ring.
 // ARIA: one labelled listbox per leg — axe-core's aria-required-children
-// requires `option` rows as direct children, so groups are presentational
-// headers around a listbox, not wrappers inside one. Selection is tracked via
-// aria-activedescendant on each listbox (palette behavior: focus stays in the
-// search input while arrows navigate).
+// requires `option` rows as direct children.
+import { ChevronDown, ChevronRight } from "lucide-react";
 import type { LegStage, RowRef } from "../types";
-import type { SearchState } from "../state/searchReducer";
-import { LEGS, flattenRows } from "../state/searchReducer";
+import type { SearchState, SortOrder } from "../state/searchReducer";
+import { LEGS, flattenRows, sortPackages } from "../state/searchReducer";
 import { ResultRow } from "./ResultRow";
-import { EmptyState } from "./states";
+import { EmptyState, type EmptyStateActions } from "./states";
 
 const LEG_META: Record<LegStage, { title: string; tone: string }> = {
   repo: { title: "Repo", tone: "text-accent-secondary" },
@@ -20,19 +18,36 @@ const LEG_META: Record<LegStage, { title: string; tone: string }> = {
 
 interface StagedResultsProps {
   state: SearchState;
+  sort: SortOrder;
+  collapsed: Partial<Record<LegStage, boolean>>;
+  onToggleCollapse: (leg: LegStage) => void;
   selected: RowRef | null;
   onSelect: (ref: RowRef) => void;
+  emptyActions?: EmptyStateActions;
   listRef?: React.RefObject<HTMLDivElement | null>;
 }
 
-export function StagedResults({ state, selected, onSelect, listRef }: StagedResultsProps) {
-  const rows = flattenRows(state);
-  const isEmptyQuery = state.query === "" && rows.length === 0;
+export function StagedResults({
+  state,
+  sort,
+  collapsed,
+  onToggleCollapse,
+  selected,
+  onSelect,
+  emptyActions,
+  listRef,
+}: StagedResultsProps) {
+  const allRows = flattenRows(state, sort);
+  const isEmptyQuery =
+    state.query === "" &&
+    !state.filters.installed_only &&
+    !state.filters.orphans_only &&
+    allRows.length === 0;
 
   if (isEmptyQuery) {
     return (
       <div className="flex-1 overflow-auto p-4" ref={listRef}>
-        <EmptyState />
+        <EmptyState actions={emptyActions} />
       </div>
     );
   }
@@ -40,58 +55,103 @@ export function StagedResults({ state, selected, onSelect, listRef }: StagedResu
   const visibleLegs = state.carriedDone ? LEGS.filter((l) => l === "repo") : LEGS;
 
   return (
-    <div className="flex-1 overflow-auto p-4" ref={listRef}>
-      {state.query === "" && rows.length > 0 && (
-        <p className="mb-3 text-nano text-muted-foreground">
-          Showing a filtered view of the current run — type a query to stream all sources.
+    <div className="flex-1 overflow-auto px-4 pb-4 pt-2" ref={listRef}>
+      {state.query === "" && allRows.length > 0 && (
+        <p className="mb-2.5 rounded-md border border-border-subtle bg-card px-3 py-1.5 text-nano text-muted-foreground">
+          {state.filters.orphans_only
+            ? "Showing orphaned local packages — type to filter or clear orphans to search all sources."
+            : state.filters.installed_only
+              ? "Showing installed local packages — type to filter or clear installed to search all sources."
+              : "Showing a filtered view of the current run — type a query to stream all sources."}
         </p>
       )}
+
       {visibleLegs.map((leg) => {
-        const pkgs = state.groups[leg];
+        const rawPkgs = state.groups[leg];
+        const pkgs = rawPkgs === null ? null : sortPackages(rawPkgs, sort);
+        const isCollapsed = Boolean(collapsed[leg]);
         const activeId =
-          selected && selected.stage === leg
+          !isCollapsed && selected && selected.stage === leg
             ? `row-${selected.stage}--${selected.name}`
             : undefined;
+        const sectionTitle =
+          state.carriedDone && leg === "repo"
+            ? state.filters.orphans_only
+              ? "Orphans"
+              : state.filters.installed_only
+                ? "Installed"
+                : LEG_META[leg].title
+            : LEG_META[leg].title;
+
         return (
-          <section key={leg} aria-label={`${LEG_META[leg].title} results`}>
-            <header className="flex items-center gap-2 px-1 pt-3 pb-1.5 first:pt-0">
-              <h3 className={`text-nano font-semibold uppercase tracking-wider ${LEG_META[leg].tone}`}>
-                {LEG_META[leg].title}
-              </h3>
+          <section key={leg} aria-label={`${LEG_META[leg].title} results`} className="mb-2">
+            <header className="sticky top-0 z-[1] flex items-center gap-2 border-b border-border-subtle bg-background/95 px-1 py-1.5 backdrop-blur-xs">
+              <button
+                type="button"
+                aria-expanded={!isCollapsed}
+                aria-label={`Toggle ${LEG_META[leg].title} results`}
+                onClick={() => onToggleCollapse(leg)}
+                className="flex cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-card-muted"
+              >
+                {isCollapsed ? (
+                  <ChevronRight size={13} aria-hidden="true" className="text-muted-foreground" />
+                ) : (
+                  <ChevronDown size={13} aria-hidden="true" className="text-muted-foreground" />
+                )}
+                <h3
+                  className={`text-nano font-semibold uppercase tracking-wider ${LEG_META[leg].tone}`}
+                >
+                  {sectionTitle}
+                </h3>
+              </button>
               <span
                 data-testid={`count-${leg}`}
-                className="min-w-7 rounded bg-card-muted px-1.5 text-center text-2xs text-muted-foreground"
+                className="min-w-7 rounded-md border border-border-subtle bg-card px-1.5 text-center font-mono text-2xs tabular-nums text-muted-foreground"
               >
                 {pkgs === null ? "…" : String(pkgs.length)}
               </span>
               {pkgs === null && state.query !== "" && <SkeletonLine />}
             </header>
 
-            <div role="listbox" aria-label={`${LEG_META[leg].title} results`} tabIndex={-1} aria-activedescendant={activeId}>
-              {pkgs?.map((pkg) => (
-                <ResultRow
-                  key={`${leg}/${pkg.name}`}
-                  rowKey={`${leg}/${pkg.name}`}
-                  leg={leg}
-                  pkg={pkg}
-                  selected={selected?.stage === leg && selected?.name === pkg.name}
-                  onSelect={() => onSelect({ stage: leg, name: pkg.name })}
-                />
-              ))}
-            </div>
+            {!isCollapsed && (
+              <>
+                <div
+                  role="listbox"
+                  aria-label={`${LEG_META[leg].title} results`}
+                  tabIndex={-1}
+                  aria-activedescendant={activeId}
+                  className="mt-1 space-y-0.5"
+                >
+                  {pkgs?.map((pkg) => (
+                    <ResultRow
+                      key={`${leg}/${pkg.name}`}
+                      rowKey={`${leg}/${pkg.name}`}
+                      leg={leg}
+                      pkg={pkg}
+                      selected={selected?.stage === leg && selected?.name === pkg.name}
+                      onSelect={() => onSelect({ stage: leg, name: pkg.name })}
+                    />
+                  ))}
+                </div>
 
-            {pkgs !== null && pkgs.length === 0 && (
-              <p className="px-1 py-1.5 text-nano text-muted-foreground">
-                {leg === "flatpak" ? "no flatpak results (or flatpak disabled)" : "nothing found"}
-              </p>
+                {pkgs !== null && pkgs.length === 0 && (
+                  <p className="px-2 py-2 text-nano text-muted-foreground">
+                    {leg === "flatpak"
+                      ? "no flatpak results (or flatpak disabled)"
+                      : "nothing found"}
+                  </p>
+                )}
+              </>
             )}
           </section>
         );
       })}
 
-      {rows.length === 0 && state.query !== "" && state.done && (
-        <p className="mt-3 rounded-lg border border-border bg-card px-3 py-2.5 text-xs text-muted-foreground">
-          Nothing matches “{state.query}” — try fewer filters or a shorter query.
+      {allRows.length === 0 && state.done && (state.query !== "" || state.carriedDone) && (
+        <p className="mt-3 rounded-lg border border-border bg-card px-3.5 py-3 text-xs text-muted-foreground">
+          {state.query !== ""
+            ? `Nothing matches “${state.query}” — try fewer filters or a shorter query.`
+            : "No matching local packages found."}
         </p>
       )}
     </div>

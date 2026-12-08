@@ -4,6 +4,7 @@
 # the publish guard (scripts/aur-publish-guard.sh) runs this check first.
 #
 #   Cargo.toml [package] version        <- single source
+#     gui/src-tauri/Cargo.toml          version = "..."
 #     install.sh                        PAKMAP_VERSION="..."
 #     pakmap-landing/src/lib/version.ts export const PAKMAP_VERSION = "...";
 #     packaging/aur/*/PKGBUILD          pkgver=...
@@ -33,6 +34,16 @@ cargo_version() {
   ' "$ROOT/Cargo.toml"
 }
 
+gui_cargo_version() {
+  awk '
+    /^\[package\]$/ { in_pkg = 1; next }
+    /^\[/           { if (in_pkg) exit }
+    in_pkg && /^version[ \t]*=/ {
+      sub(/^[^"]*"/, ""); sub(/".*$/, ""); print; exit
+    }
+  ' "$ROOT/gui/src-tauri/Cargo.toml"
+}
+
 pin_of() { # install.sh PAKMAP_VERSION pin
   sed -n 's/^PAKMAP_VERSION="\(.*\)"$/\1/p' "$ROOT/install.sh" | head -n 1
 }
@@ -56,6 +67,27 @@ VER="$(cargo_version)"
 [[ -n $VER ]] || die "could not read the [package] version from Cargo.toml"
 
 fail=0
+
+# gui/src-tauri/Cargo.toml package version
+if [[ -f "$ROOT/gui/src-tauri/Cargo.toml" ]]; then
+  current="$(gui_cargo_version)"
+  if [[ -n $current ]]; then
+    if [[ $current != "$VER" ]]; then
+      if [[ $FIX -eq 1 ]]; then
+        sed -i "0,/^version = \"[^\"]*\"/s//version = \"$VER\"/" "$ROOT/gui/src-tauri/Cargo.toml"
+        echo "fixed gui/src-tauri/Cargo.toml version -> $VER"
+      else
+        printf \
+          'MISMATCH gui/src-tauri/Cargo.toml version: %s (Cargo.toml: %s)\n' \
+          "'$current'" "$VER" >&2
+        fail=1
+      fi
+    fi
+  else
+    echo "gui/src-tauri/Cargo.toml: [package] version line not found" >&2
+    fail=1
+  fi
+fi
 
 # install.sh pin
 if [[ -f "$ROOT/install.sh" ]]; then

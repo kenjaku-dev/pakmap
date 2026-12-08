@@ -70,8 +70,8 @@ export function ThemeToggle({
             onClick={() => !locked && onChange(opt.mode)}
             onKeyDown={(e) => onKey(e, i)}
             disabled={locked}
-            className={`cursor-pointer rounded-md px-1.5 py-1 text-muted-foreground transition-colors hover:text-foreground ${
-              checked ? "bg-card text-foreground" : ""
+            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground ${
+              checked ? "bg-card text-foreground shadow-xs ring-1 ring-border-subtle" : ""
             } ${locked ? "cursor-not-allowed opacity-50 hover:text-muted-foreground" : ""}`}
           >
             {opt.mode === "system" && <Monitor size={13} aria-hidden="true" />}

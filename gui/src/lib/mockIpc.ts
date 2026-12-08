@@ -35,7 +35,7 @@ const FAST = import.meta.env.VITE_PAKMAP_MOCK_FAST === "1";
 const STEP = FAST ? 25 : 300;
 
 const SUMMARY: ConfigSummary = {
-  app_version: "0.7.0",
+  app_version: "0.13.0",
   limit: 50,
   source: "all",
   timeout_secs: 30,
@@ -99,7 +99,7 @@ export async function getConfigSummary(): Promise<ConfigSummary> {
 
 export async function startSearch(
   query: string,
-  _filters: SearchFilters,
+  filters: SearchFilters,
   sink: SearchEventSink,
 ): Promise<{ generation: number }> {
   const myGen = ++counter;
@@ -126,14 +126,27 @@ export async function startSearch(
     }, delay);
   };
 
-  // Orphans mode mirrors the local path: carried-payload done.
-  if (q.startsWith("orph:")) {
+  // Orphans / installed-only mirror the local path: carried-payload done.
+  if (q.startsWith("orph:") || filters.orphans_only) {
     setTimeout(() => {
       if (counter !== myGen) return;
       sink({
         generation: myGen,
         stage: "done",
-        packages: [pkg("some-widget", "local", { installed: true, orphan: true, reason: "dependency" })],
+        packages: [
+          pkg("some-widget", "local", { installed: true, orphan: true, reason: "dependency" }),
+          pkg("libold-foo", "local", { installed: true, orphan: true, reason: "dependency" }),
+        ],
+      });
+    }, STEP);
+  } else if (filters.installed_only) {
+    setTimeout(() => {
+      if (counter !== myGen) return;
+      const installed = [...LEGS.repo, ...LEGS.aur].filter((p) => p.installed);
+      sink({
+        generation: myGen,
+        stage: "done",
+        packages: installed,
       });
     }, STEP);
   } else {
@@ -384,7 +397,7 @@ export async function getMaintenanceNote(): Promise<string | null> {
   return null;
 }
 
-export async function getUpdates(): Promise<UpdatesResult> {
+export async function getUpdates(_force = false): Promise<UpdatesResult> {
   return UPDATES;
 }
 

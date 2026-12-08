@@ -1,8 +1,8 @@
-// App — AD assembly: tabbed areas (Search | Updates | News) over the AC
-// search screen. Operations (install/remove/upgrade/clean/refresh) are owned
-// here: DetailPane and UpdatesScreen request (op, confirm-spec); App shows the
-// ConfirmDialog, then dispatches through useOps; OpsBanner streams progress
-// above the status stripe regardless of the active tab.
+// App — v0.13 desktop shell: unified top bar (Brand + Tabs + Command Palette +
+// Settings + Theme), staged Master-Detail Search with sort & collapsible legs,
+// Updates with forced refresh & interactive orphans, News, AppImages, and a
+// Ctrl+K Command Palette. Operations flow through ConfirmDialog → useOps → OpsBanner.
+import { Command } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { kbd } from "./components/kbd";
 import { ErrorCard } from "./components/ErrorCard";
@@ -13,38 +13,44 @@ import { DetailPane, type Selection } from "./components/DetailPane";
 import { StatusStripe } from "./components/StatusStripe";
 import { ConfirmDialog, type ConfirmSpec } from "./components/ConfirmDialog";
 import { OpsBanner } from "./components/OpsBanner";
-import { Tabs, TABS, type TabId } from "./components/Tabs";
+import { Tabs } from "./components/Tabs";
+import { TABS, type TabId } from "./lib/tabs";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { BrandMark } from "./components/BrandMark";
 import { UpdatesScreen } from "./components/UpdatesScreen";
 import { NewsScreen } from "./components/NewsScreen";
 import { AppImageScreen } from "./components/AppImageScreen";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
 import { useSettings } from "./lib/useSettings";
 import { ModalDialog } from "./components/dialog";
-import { flattenRows } from "./state/searchReducer";
+import { flattenRows, type SortOrder } from "./state/searchReducer";
 import { useSearch } from "./lib/useSearch";
 import { useOps } from "./lib/useOps";
 import { useTheme } from "./lib/useTheme";
+import { primaryPackageAction } from "./lib/packageActions";
 import {
   getConfigFlags,
   getMaintenanceNote,
   mainWindowReady,
   onTrayCheckUpdates,
 } from "./lib/ipc";
-import type { OpRequest } from "./types";
-import type { RowRef } from "./types";
+import type { LegStage, OpRequest, RowRef } from "./types";
 
 export default function App() {
   const search = useSearch();
   const ops = useOps();
   const theme = useTheme();
   const [tab, setTab] = useState<TabId>("search");
+  const [sort, setSort] = useState<SortOrder>("relevance");
+  const [collapsed, setCollapsed] = useState<Partial<Record<LegStage, boolean>>>({});
   const [selection, setSelection] = useState<RowRef | null>(null);
   const [shortcuts, setShortcuts] = useState<{ open: boolean }>({ open: false });
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pending, setPending] = useState<{ req: OpRequest; spec: ConfirmSpec } | null>(null);
   const [readonly, setReadonly] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
   // v0.10.3 deferred phase: the launch prune's honest note (None = off /
   // nothing pruned). Transient like the TUI boot status: cleared on the
   // first search, so the next status line owns the stripe again.
@@ -54,6 +60,11 @@ export default function App() {
     void getConfigFlags().then((f) => setReadonly(f.readonly));
     search.reloadSummary();
   });
+
+  const flashToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 1800);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -106,7 +117,10 @@ export default function App() {
   // Fresh generation ⇒ the old selection belongs to a torn-down list.
   useEffect(() => setSelection(null), [search.state.generation]);
 
-  const rows = useMemo(() => flattenRows(search.state), [search.state]);
+  const rows = useMemo(
+    () => flattenRows(search.state, sort, collapsed),
+    [search.state, sort, collapsed],
+  );
 
   const picked = useMemo<Selection | null>(() => {
     if (selection === null) return null;
@@ -126,6 +140,15 @@ export default function App() {
     [rows, selection],
   );
 
+  const toggleCollapse = useCallback((leg: LegStage) => {
+    setCollapsed((prev) => ({ ...prev, [leg]: !prev[leg] }));
+  }, []);
+
+  // Central op entry: App shows the confirm, then dispatches to useOps.
+  const requestAction = useCallback((req: OpRequest, spec: ConfirmSpec) => {
+    setPending({ req, spec });
+  }, []);
+
   // Selection highlight scrolls into view; focus stays in the search input
   // (palette behavior) and AT picks the row up via the listbox's
   // aria-activedescendant.
@@ -135,10 +158,9 @@ export default function App() {
     document.querySelector(`[data-rowkey="${key}"]`)?.scrollIntoView({ block: "nearest" });
   }, [selection]);
 
-  // Window-level hotkeys — scoped to the search tab for anything row-related
-  // (arrows/Enter/Esc). "?" (shortcuts), "s" (settings) and the tab hotkeys
-  // 1/2/3 are global. While the settings overlay is open all window-level
-  // keys are ignored — the overlay owns its keys (Esc close, filter box).
+  // Window-level hotkeys — Ctrl+K (command palette), "?" (shortcuts), "s"
+  // (settings) and 1–4 (areas) are global; "/", arrows, j/k, i, c, Enter, Esc
+  // operate on the Search tab. While Settings is open, it owns Escape.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (settingsOpen) {
@@ -148,9 +170,15 @@ export default function App() {
         }
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        e.stopPropagation();
+        setPaletteOpen((open) => !open);
+        return;
+      }
       if (e.key === "?") {
         e.preventDefault();
-        e.stopPropagation(); // don't let a modal re-trigger or the query pick it up
+        e.stopPropagation();
         setShortcuts({ open: true });
         return;
       }
@@ -158,15 +186,14 @@ export default function App() {
         document.activeElement instanceof HTMLInputElement ||
         document.activeElement instanceof HTMLTextAreaElement ||
         document.activeElement instanceof HTMLSelectElement;
-      if (e.key === "s" && !typing) {
+      if (e.key === "s" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         e.stopPropagation();
         setSettingsOpen(true);
         return;
       }
       const tabByKey = TABS.find((t) => e.key === t.key);
-      if (tabByKey !== undefined) {
-        // digits 1/2/3/4 jump tabs, but never while typing in an input
+      if (tabByKey !== undefined && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (!typing) {
           e.preventDefault();
           setTab(tabByKey.id);
@@ -179,29 +206,38 @@ export default function App() {
         e.preventDefault();
         document.querySelector<HTMLInputElement>('input[aria-label="Search packages"]')?.focus();
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        // move() is a no-op when no rows exist — caret stays free until then
         move(e.key === "ArrowDown" ? 1 : -1);
+      } else if ((e.key === "j" || e.key === "k") && !typing && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        move(e.key === "j" ? 1 : -1);
       } else if (e.key === "Escape" && !typing && selection !== null) {
         setSelection(null);
       } else if (e.key === "Enter" && selection !== null) {
-        // palette model: Enter on a live selection opens its detail (even while
-        // the input is focused — arrows keep focus there); no selection means
-        // the form submits a fresh search
         e.preventDefault();
         document.querySelector<HTMLElement>('aside[aria-label="Package detail"]')?.focus();
+      } else if (
+        e.key === "i" &&
+        !typing &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        picked !== null &&
+        !readonly &&
+        !opBusy
+      ) {
+        const action = primaryPackageAction(picked.pkg);
+        if (action) {
+          e.preventDefault();
+          requestAction(action.req, action.spec);
+        }
+      } else if (e.key === "c" && !typing && !e.ctrlKey && !e.metaKey && picked !== null) {
+        e.preventDefault();
+        void navigator.clipboard?.writeText(picked.pkg.name).catch(() => {});
+        flashToast(`Copied '${picked.pkg.name}'`);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move, selection, tab, settingsOpen]);
-
-  // Central op entry: App shows the confirm, then dispatches to useOps.
-  const requestAction = useCallback(
-    (req: OpRequest, spec: ConfirmSpec) => {
-      setPending({ req, spec });
-    },
-    [],
-  );
+  }, [move, selection, picked, tab, settingsOpen, readonly, opBusy, requestAction, flashToast]);
 
   const confirmRequested = useCallback(() => {
     if (pending === null) return;
@@ -214,20 +250,162 @@ export default function App() {
     ops.dismiss();
   }, [ops]);
 
+  const inspectOrphansInSearch = useCallback(() => {
+    setTab("search");
+    search.browseLocal("orphans");
+  }, [search]);
+
+  const emptyActions = useMemo(
+    () => ({
+      onBrowseInstalled: () => search.browseLocal("installed"),
+      onBrowseOrphans: () => search.browseLocal("orphans"),
+      onOpenUpdates: () => setTab("updates"),
+      onOpenSettings: () => setSettingsOpen(true),
+    }),
+    [search],
+  );
+
+  const paletteCommands = useMemo<PaletteCommand[]>(() => {
+    const cmds: PaletteCommand[] = [
+      ...TABS.map((t) => ({
+        id: `tab-${t.id}`,
+        label: `Go to ${t.label}`,
+        category: "Navigation",
+        shortcut: t.key,
+        run: () => setTab(t.id),
+      })),
+      {
+        id: "browse-installed",
+        label: "Browse installed packages",
+        category: "Search",
+        hint: "List local pacman packages immediately",
+        run: () => {
+          setTab("search");
+          search.browseLocal("installed");
+        },
+      },
+      {
+        id: "browse-orphans",
+        label: "Browse orphaned packages",
+        category: "Search",
+        hint: "Dependencies nothing installed requires",
+        run: () => {
+          setTab("search");
+          search.browseLocal("orphans");
+        },
+      },
+      {
+        id: "op-refresh",
+        label: "Refresh package databases",
+        category: "Maintenance",
+        hint: readonly ? "Disabled in readonly mode" : "Runs pkexec pacman -Sy",
+        disabled: readonly || opBusy,
+        run: () =>
+          requestAction(
+            { kind: "refresh" },
+            {
+              title: "Refresh databases",
+              body: ["Refreshes the sync databases (pkexec pacman -Sy)."],
+              confirmLabel: "Refresh",
+            },
+          ),
+      },
+      {
+        id: "op-clean",
+        label: "Clean package cache",
+        category: "Maintenance",
+        hint: readonly ? "Disabled in readonly mode" : "Runs paccache with configured keep count",
+        disabled: readonly || opBusy,
+        run: () =>
+          requestAction(
+            { kind: "clean", args: {} },
+            {
+              title: "Clean package cache",
+              body: [
+                "Keeps the newest versions per package as set by behavior.clean_keep (default 2).",
+                "Requires pacman-contrib (paccache); the polkit dialog is the confirmation.",
+              ],
+              confirmLabel: "Clean cache",
+            },
+          ),
+      },
+      {
+        id: "open-settings",
+        label: "Open Settings",
+        category: "Preferences",
+        shortcut: "s",
+        run: () => setSettingsOpen(true),
+      },
+      {
+        id: "theme-system",
+        label: "Theme: Follow system",
+        category: "Appearance",
+        disabled: theme.locked,
+        hint: theme.locked ? "Locked by [gui] theme in config" : undefined,
+        run: () => theme.setMode("system"),
+      },
+      {
+        id: "theme-dark",
+        label: "Theme: Dark",
+        category: "Appearance",
+        disabled: theme.locked,
+        hint: theme.locked ? "Locked by [gui] theme in config" : undefined,
+        run: () => theme.setMode("dark"),
+      },
+      {
+        id: "theme-light",
+        label: "Theme: Light",
+        category: "Appearance",
+        disabled: theme.locked,
+        hint: theme.locked ? "Locked by [gui] theme in config" : undefined,
+        run: () => theme.setMode("light"),
+      },
+      {
+        id: "open-shortcuts",
+        label: "Show keyboard shortcuts",
+        category: "Help",
+        shortcut: "?",
+        run: () => setShortcuts({ open: true }),
+      },
+    ];
+    return cmds;
+  }, [search, readonly, opBusy, requestAction, theme]);
+
   return (
-    <div className="flex h-screen flex-col">
-      <header className="flex items-center gap-3 border-b border-border bg-card px-4 py-2">
-        <BrandMark size={18} />
-        <div className="select-none">
+    <div className="flex h-screen flex-col bg-background text-foreground">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-card px-4">
+        <div className="flex items-center gap-2 select-none">
+          <BrandMark size={20} />
           <h1 className="text-sm font-bold tracking-tight text-foreground">pakmap</h1>
           <span className="sr-only">
             {search.summary ? `version ${search.summary.app_version}` : "loading"}
           </span>
+          <span className="shrink-0 rounded-md border border-border-subtle bg-card-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+            {search.summary ? `v${search.summary.app_version}` : "…"}
+          </span>
         </div>
-        <span className="shrink-0 rounded bg-card-muted px-1.5 text-2xs text-muted-foreground">
-          {search.summary ? `v${search.summary.app_version}` : "…"}
-        </span>
-        <div className="ml-auto flex items-center gap-2">
+
+        <nav aria-label="Primary" className="ml-1">
+          <Tabs active={tab} onChange={setTab} />
+        </nav>
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="open-palette"
+            title="Command palette (Ctrl+K)"
+            onClick={() => setPaletteOpen(true)}
+            className="hidden h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border-subtle bg-background/70 px-2 text-nano text-muted-foreground transition-colors hover:border-border hover:bg-card-muted hover:text-foreground md:flex"
+          >
+            <Command size={12} aria-hidden="true" />
+            <span>Commands</span>
+            <span
+              aria-hidden="true"
+              className="rounded bg-card-muted px-1 font-mono text-2xs text-muted-foreground"
+            >
+              Ctrl+K
+            </span>
+          </button>
           <SettingsButton onOpen={() => setSettingsOpen(true)} />
           <ThemeToggle
             mode={theme.mode}
@@ -240,8 +418,6 @@ export default function App() {
         </div>
       </header>
 
-      <Tabs active={tab} onChange={setTab} />
-
       {tab === "search" && (
         <div
           role="tabpanel"
@@ -249,7 +425,7 @@ export default function App() {
           aria-labelledby="tab-search"
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div className="flex items-center gap-4 border-b border-border bg-card px-4 py-2">
+          <div className="flex items-center gap-4 border-b border-border-subtle bg-card/80 px-4 py-2.5">
             <SearchField
               value={search.query}
               onInput={search.setQuery}
@@ -260,9 +436,11 @@ export default function App() {
 
           <FilterBar
             filters={search.filters}
+            sort={sort}
             flatpakAvailable={search.summary?.flatpak_enabled ?? true}
             onSource={search.setSource}
             onToggle={search.toggle}
+            onSort={setSort}
           />
 
           {search.state.error !== null && (
@@ -277,10 +455,18 @@ export default function App() {
             className="@container relative flex min-h-0 flex-1 overflow-hidden"
             aria-label="Search results"
           >
-            <StagedResults state={search.state} selected={selection} onSelect={setSelection} />
+            <StagedResults
+              state={search.state}
+              sort={sort}
+              collapsed={collapsed}
+              onToggleCollapse={toggleCollapse}
+              selected={selection}
+              onSelect={setSelection}
+              emptyActions={emptyActions}
+            />
 
             {picked !== null && (
-              <div className="@min-[1020px]:static absolute inset-y-0 right-0 z-10 @min-[1020px]:w-[min(24rem,40%)] w-85 max-w-full shadow-lg">
+              <div className="@min-[1020px]:static absolute inset-y-0 right-0 z-10 @min-[1020px]:w-[min(25rem,42%)] w-85 max-w-full shadow-lg">
                 <DetailPane
                   selection={picked}
                   actions={{ readonly, busy: opBusy, onAction: requestAction }}
@@ -309,7 +495,9 @@ export default function App() {
           aria-labelledby="tab-updates"
           className="min-h-0 flex-1 overflow-hidden"
         >
-          <UpdatesScreen api={{ requestAction, readonly }} />
+          <UpdatesScreen
+            api={{ requestAction, readonly, onInspectOrphans: inspectOrphansInSearch }}
+          />
         </div>
       )}
 
@@ -341,12 +529,25 @@ export default function App() {
 
       <StatusStripe state={search.state} maintenanceNote={maintenanceNote} />
 
+      {toast !== null && (
+        <div
+          aria-live="polite"
+          className="toast-in pointer-events-none fixed bottom-11 right-4 z-40 rounded-lg border border-border bg-card px-3 py-1.5 font-mono text-nano text-foreground shadow-lg"
+        >
+          {toast}
+        </div>
+      )}
+
       {pending !== null && (
         <ConfirmDialog
           spec={pending.spec}
           onConfirm={confirmRequested}
           onClose={() => setPending(null)}
         />
+      )}
+
+      {paletteOpen && (
+        <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
       )}
 
       {shortcuts.open && <ShortcutsOverlay onClose={() => setShortcuts({ open: false })} />}
@@ -368,7 +569,17 @@ function SettingsButton({ onOpen }: { onOpen: () => void }) {
       onClick={onOpen}
       className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground"
     >
-      <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        width={16}
+        height={16}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <circle cx="12" cy="12" r="3" />
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
       </svg>
@@ -382,6 +593,10 @@ function ShortcutsOverlay({ onClose }: { onClose: () => void }) {
       <h2 className="mb-3 text-sm font-semibold">Keyboard shortcuts</h2>
       <ul className="space-y-2 text-xs text-muted-foreground">
         <li className="flex justify-between gap-4">
+          <span>Command palette</span>
+          <span>{kbd("Ctrl+K")}</span>
+        </li>
+        <li className="flex justify-between gap-4">
           <span>Focus search</span>
           <span>{kbd("/")}</span>
         </li>
@@ -392,12 +607,20 @@ function ShortcutsOverlay({ onClose }: { onClose: () => void }) {
         <li className="flex justify-between gap-4">
           <span>Move between rows</span>
           <span>
-            {kbd("↑")} {kbd("↓")}
+            {kbd("↑")} {kbd("↓")} / {kbd("j")} {kbd("k")}
           </span>
         </li>
         <li className="flex justify-between gap-4">
           <span>Open detail on selected row</span>
           <span>{kbd("Enter")}</span>
+        </li>
+        <li className="flex justify-between gap-4">
+          <span>Install / remove selected package</span>
+          <span>{kbd("i")}</span>
+        </li>
+        <li className="flex justify-between gap-4">
+          <span>Copy selected package name</span>
+          <span>{kbd("c")}</span>
         </li>
         <li className="flex justify-between gap-4">
           <span>Close detail / clear search</span>
@@ -406,16 +629,12 @@ function ShortcutsOverlay({ onClose }: { onClose: () => void }) {
         <li className="flex justify-between gap-4">
           <span>Switch area</span>
           <span>
-            {kbd("1")} {kbd("2")} {kbd("3")}
+            {kbd("1")} {kbd("2")} {kbd("3")} {kbd("4")}
           </span>
         </li>
         <li className="flex justify-between gap-4">
           <span>Open settings</span>
           <span>{kbd("s")}</span>
-        </li>
-        <li className="flex justify-between gap-4">
-          <span>Toggle regex / installed / orphans</span>
-          <span>click chips</span>
         </li>
       </ul>
       <p className="mt-3 text-2xs text-muted-foreground">Esc closes this dialog.</p>

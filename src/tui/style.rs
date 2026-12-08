@@ -170,8 +170,19 @@ impl From<&crate::config::ThemeConfig> for ThemeStyles {
 }
 
 impl ThemeStyles {
-    /// The colored catalog palette (identical to the pre-registry v0.10 build).
+    /// The colored catalog palette (with optional `theme.preset` expansion:
+    /// preset values apply only to role keys still at their built-in default,
+    /// so explicit user overrides in any config layer always win).
     pub fn colored(t: &crate::config::ThemeConfig) -> Self {
+        let defaults = crate::config::ThemeConfig::default();
+        let hc = t.preset.eq_ignore_ascii_case("high-contrast");
+        let role = |val: &str, def: &str, hc_val: &str| -> Style {
+            if hc && val == def {
+                parse_style(hc_val)
+            } else {
+                parse_style(val)
+            }
+        };
         let highlight_bg = parse_color(&t.highlight_bg);
         let fg_style = parse_style(&t.highlight_fg);
         let mut highlight = Style::default().bg(highlight_bg);
@@ -182,10 +193,10 @@ impl ThemeStyles {
         Self {
             mono: false,
             border_focused: parse_style(&t.border_focused),
-            border_unfocused: parse_style(&t.border_unfocused),
+            border_unfocused: role(&t.border_unfocused, &defaults.border_unfocused, "white"),
             border_error: parse_style(&t.border_error),
-            text: parse_style(&t.text),
-            text_dim: parse_style(&t.text_dim),
+            text: role(&t.text, &defaults.text, "white bold"),
+            text_dim: role(&t.text_dim, &defaults.text_dim, "white"),
             repo_core: parse_style(&t.repo_core),
             repo_extra: parse_style(&t.repo_extra),
             repo_multilib: parse_style(&t.repo_multilib),
@@ -198,15 +209,15 @@ impl ThemeStyles {
             version: parse_style(&t.version),
             highlight,
             status_loading: parse_style(&t.status_loading),
-            status_idle: parse_style(&t.status_idle),
-            status_success: parse_style(&t.status_success),
-            status_warn: parse_style(&t.status_warn),
-            status_error: parse_style(&t.status_error),
-            help: parse_style(&t.help),
+            status_idle: role(&t.status_idle, &defaults.status_idle, "white"),
+            status_success: role(&t.status_success, &defaults.status_success, "green bold"),
+            status_warn: role(&t.status_warn, &defaults.status_warn, "yellow bold"),
+            status_error: role(&t.status_error, &defaults.status_error, "red bold"),
+            help: role(&t.help, &defaults.help, "white"),
             popup_title: parse_style(&t.popup_title),
             popup_bg: parse_style(&t.popup_bg),
             tab_selected: parse_style(&t.tab_selected),
-            tab_normal: parse_style(&t.tab_normal),
+            tab_normal: role(&t.tab_normal, &defaults.tab_normal, "white"),
         }
     }
 
@@ -636,5 +647,30 @@ mod tests {
         assert_eq!(mono.message_border(true), Style::default());
         assert_eq!(colored.message_border(true), colored.installed);
         assert_eq!(colored.message_border(false), colored.out_of_date);
+    }
+
+    #[test]
+    fn high_contrast_preset_overrides_defaults_only() {
+        let mut cfg = Config::default();
+        cfg.theme.preset = "high-contrast".into();
+        let hc = ThemeStyles::colored(&cfg.theme);
+        assert_eq!(
+            hc.text,
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD)
+        );
+        assert_eq!(hc.text_dim, Style::default().fg(Color::White));
+        assert_eq!(hc.border_unfocused, Style::default().fg(Color::White));
+        assert_eq!(
+            hc.status_success,
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD)
+        );
+        // Explicit user override still beats the preset.
+        cfg.theme.text = "cyan".into();
+        let custom = ThemeStyles::colored(&cfg.theme);
+        assert_eq!(custom.text, Style::default().fg(Color::Cyan));
     }
 }

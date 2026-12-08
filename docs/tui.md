@@ -242,12 +242,12 @@ the same resolver.
 
 ### Palette & identity
 
-The default roles are documented in `docs/settings.md` and commented in
-`config.example.toml`, together with a ready high-contrast block (white text
-and bold semantic roles). `theme.preset` is deliberately deferred: a shortcut
-would have to expand into the existing layered keys, and that churn would
-fight the origin/override contract — the commented preset is zero-risk and
-copies straight into the same file.
+The default roles are documented in `docs/settings.md` and `config.example.toml`.
+`theme.preset` (`default` | `high-contrast`, added in v0.13.0) expands the
+high-contrast preset (white text/borders and bold semantic status roles) at the
+`ThemeStyles::colored` resolution layer only for roles still at their built-in
+default — any explicit `[theme]` key set by the user in any config layer always
+overrides the preset, preserving the layered origin contract untouched.
 
 ### Visual rhythm
 

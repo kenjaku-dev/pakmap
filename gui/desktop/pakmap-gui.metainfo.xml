@@ -40,11 +40,11 @@
   <screenshots>
     <screenshot type="default">
       <caption>Search across repositories, the AUR and Flatpak</caption>
-      <image width="1280" height="800">https://raw.githubusercontent.com/kenjaku-dev/pakmap/v0.11.0/gui/desktop/screenshots/pakmap-search.png</image>
+      <image width="1280" height="800">https://raw.githubusercontent.com/kenjaku-dev/pakmap/v0.13.0/gui/desktop/screenshots/pakmap-search.png</image>
     </screenshot>
     <screenshot type="source">
       <caption>Updates screen with repository and AUR changes</caption>
-      <image width="1280" height="800">https://raw.githubusercontent.com/kenjaku-dev/pakmap/v0.11.0/gui/desktop/screenshots/pakmap-updates.png</image>
+      <image width="1280" height="800">https://raw.githubusercontent.com/kenjaku-dev/pakmap/v0.13.0/gui/desktop/screenshots/pakmap-updates.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>

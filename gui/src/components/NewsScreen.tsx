@@ -4,7 +4,7 @@
 // Rust opener command (pakmap::safety::url gate only); the Rust news layer
 // blanks unsafe links, and blank links disable Open/Copy in place (visible
 // but inert — no removal, so screen-reader/axe structure stays stable).
-import { Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { getNews, normalizeGuiError, openExternal } from "../lib/ipc";
 import type { NewsItemDto } from "../types";
@@ -12,6 +12,7 @@ import type { NewsItemDto } from "../types";
 export function NewsScreen() {
   const [items, setItems] = useState<NewsItemDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -54,12 +55,12 @@ export function NewsScreen() {
 
   return (
     <div className="mx-auto h-full max-w-3xl overflow-y-auto px-4 py-4">
-      <h2 className="text-sm font-semibold">Arch news</h2>
+      <h2 className="text-base font-semibold tracking-tight">Arch news</h2>
 
       {interventions.length > 0 && (
         <div
           role="alert"
-          className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5"
+          className="mt-3 rounded-lg border border-destructive/40 bg-destructive-soft px-3.5 py-2.5"
         >
           <p className="text-xs font-semibold text-destructive">
             Manual intervention required before upgrading
@@ -71,7 +72,10 @@ export function NewsScreen() {
         </div>
       )}
 
-      <ul role="list" className="mt-4 divide-y divide-border/60">
+      <ul
+        role="list"
+        className="mt-4 divide-y divide-border-subtle rounded-lg border border-border bg-card px-4"
+      >
         {items.map((item, idx) => {
           // v0.9.3 Phase 3: unsafe links are blanked at the news source (the
           // Rust layer validates every link). Disabled — NOT removed — keeps
@@ -79,22 +83,23 @@ export function NewsScreen() {
           // jumps; the buttons remain visible, focusable-adjacent and
           // correctly announce their state to screen readers.
           const canOpen = item.link.length > 0;
+          const isCopied = canOpen && copiedLink === item.link;
           return (
-            <li key={item.link.length > 0 ? item.link : `unsafe-${idx}`} className="py-2.5">
+            <li key={item.link.length > 0 ? item.link : `unsafe-${idx}`} className="py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium leading-snug">
+                  <p className="text-xs font-medium leading-snug text-foreground">
                     {item.title}
                     {item.needs_action && (
-                      <span className="ml-2 rounded bg-destructive/15 px-1.5 py-0.5 align-middle text-2xs text-destructive">
+                      <span className="ml-2 rounded bg-destructive-soft px-1.5 py-0.5 align-middle font-mono text-2xs text-destructive">
                         [ACTION REQUIRED]
                       </span>
                     )}
                   </p>
-                  <p className="mt-0.5 text-2xs text-muted-foreground">
+                  <p className="mt-1 font-mono text-2xs text-muted-foreground">
                     {item.pub_date ?? "unknown date"}
                     {!canOpen && (
-                      <span className="ml-2 text-destructive">
+                      <span className="ml-2 font-sans text-destructive">
                         link untrusted — copy disabled
                       </span>
                     )}
@@ -106,7 +111,7 @@ export function NewsScreen() {
                     disabled={!canOpen}
                     aria-label={`Open news item in browser: ${item.title}`}
                     onClick={() => void openExternal(item.link, item.title)}
-                    className="shrink-0 cursor-pointer rounded border border-border px-2 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                    className="shrink-0 cursor-pointer rounded-md border border-border px-2.5 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                   >
                     Open
                   </button>
@@ -114,10 +119,19 @@ export function NewsScreen() {
                     type="button"
                     disabled={!canOpen}
                     aria-label={`Copy link to news item: ${item.title}`}
-                    onClick={() => void navigator.clipboard.writeText(item.link)}
-                    className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                    title={isCopied ? "Copied!" : "Copy link"}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(item.link).catch(() => {});
+                      setCopiedLink(item.link);
+                      window.setTimeout(() => setCopiedLink((cur) => (cur === item.link ? null : cur)), 1800);
+                    }}
+                    className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                   >
-                    <Copy size={12} aria-hidden="true" />
+                    {isCopied ? (
+                      <Check size={13} aria-hidden="true" className="text-accent" />
+                    ) : (
+                      <Copy size={13} aria-hidden="true" />
+                    )}
                     <span className="sr-only">Copy link</span>
                   </button>
                 </div>

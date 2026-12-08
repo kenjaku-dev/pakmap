@@ -372,9 +372,13 @@ fn build_main_window(
 /// when this command is synchronous. It is async and the whole body runs on
 /// the blocking pool; the wire shape is unchanged.
 #[tauri::command]
-async fn get_updates(app: tauri::AppHandle) -> UpdatesResult {
+async fn get_updates(app: tauri::AppHandle, force: Option<bool>) -> UpdatesResult {
+    let force_refresh = force.unwrap_or(false);
     let handle = tauri::async_runtime::spawn_blocking(move || {
         let cfg = pakmap::config::Config::load();
+        if force_refresh {
+            pakmap::updates::invalidate_aur_memo();
+        }
         let (repo, repo_err) = match pakmap::updates::check_repo_updates() {
             Ok(v) => (v, None),
             Err(e) => (Vec::new(), Some(format!("{e:#}"))),
@@ -766,7 +770,9 @@ fn search(
     state: State<'_, AppState>,
 ) -> Result<u64, GuiError> {
     let query = query.trim();
-    if query.is_empty() {
+    let local_only =
+        filters.installed_only.unwrap_or(false) || filters.orphans_only.unwrap_or(false);
+    if query.is_empty() && !local_only {
         return Err(gui_error(
             "empty_query",
             "empty query".to_string(),

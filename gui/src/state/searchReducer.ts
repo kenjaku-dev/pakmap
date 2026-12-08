@@ -147,11 +147,43 @@ export function totalFound(state: SearchState): number {
   );
 }
 
+export type SortOrder = "relevance" | "name" | "votes" | "popularity";
+
+export const SORT_ORDERS: ReadonlyArray<{ id: SortOrder; label: string }> = [
+  { id: "relevance", label: "Relevance" },
+  { id: "name", label: "Name" },
+  { id: "votes", label: "Votes" },
+  { id: "popularity", label: "Popularity" },
+];
+
+/** Pure sort per leg (never mutates input); relevance keeps backend order. */
+export function sortPackages(pkgs: PackageDto[], sort: SortOrder): PackageDto[] {
+  if (sort === "relevance" || pkgs.length <= 1) return pkgs;
+  const copy = [...pkgs];
+  if (sort === "name") {
+    copy.sort((a, b) => a.name.localeCompare(b.name));
+  } else if (sort === "votes") {
+    copy.sort((a, b) => (b.votes ?? -1) - (a.votes ?? -1) || a.name.localeCompare(b.name));
+  } else if (sort === "popularity") {
+    copy.sort(
+      (a, b) => (b.popularity ?? -1) - (a.popularity ?? -1) || a.name.localeCompare(b.name),
+    );
+  }
+  return copy;
+}
+
 /** Flattened visible rows in group order repo → aur → flatpak (policy order). */
-export function flattenRows(state: SearchState): Array<{ leg: LegStage; pkg: PackageDto }> {
+export function flattenRows(
+  state: SearchState,
+  sort: SortOrder = "relevance",
+  collapsed?: Partial<Record<LegStage, boolean>>,
+): Array<{ leg: LegStage; pkg: PackageDto }> {
   const out: Array<{ leg: LegStage; pkg: PackageDto }> = [];
   for (const leg of LEGS) {
-    for (const pkg of state.groups[leg] ?? []) out.push({ leg, pkg });
+    if (collapsed?.[leg]) continue;
+    const list = state.groups[leg];
+    if (!list) continue;
+    for (const pkg of sortPackages(list, sort)) out.push({ leg, pkg });
   }
   return out;
 }

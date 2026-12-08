@@ -8,5 +8,6 @@ export default defineConfig({
   plugins: [react()],
   test: {
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    isolate: false,
   },
 });

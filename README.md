@@ -42,7 +42,7 @@ Supported on **Arch and Artix**, MSRV **Rust 1.90**, `ratatui` TUI + `libalpm` F
 - **Flatpak done right:** `--source flatpak` reads the **local appstream index directly** (~150 ms vs 3.4 s spawning `flatpak search`), bounded spawn as fail-open fallback; app-ID auto-detect on remove, `--clean` also drops unused runtimes
 - **System chores:** `--orphans`, `--stats`, `--refresh`, `--upgrade`, `--clean [--keep N] [--dry-run]` — everything also `--json`-capable; AUR clone dirs prune on clean when `behavior.clean_clones_days` is set, and every TUI launch repeats the prune when `behavior.clean_interval_secs` is also set (off by default, stamp-tracked in `$XDG_DATA_HOME/pakmap`)
 - **Search filters:** `--source aur|repo|flatpak|all`, `--by name|name-desc|maintainer`, `--limit N`, `--regex`, `--installed-only`, `--bottom-up`, `--no-color`
-- **Config:** `~/.config/pakmap/config.toml` (or project-local `./pakmap.toml`) — colors, borders, layout, timeouts, no recompile; 78-editable settings editable from CLI, TUI modal (`S`), and the GUI (the Debug group adds `debug.log_level` + `debug.log_file` — a log file is how the TUI can log at all)
+- **Config:** `~/.config/pakmap/config.toml` (or project-local `./pakmap.toml`) — colors, `theme.preset` (`default`/`high-contrast`), borders, layout, timeouts, no recompile; 79-editable settings editable from CLI, TUI modal (`S`), and the GUI (the Debug group adds `debug.log_level` + `debug.log_file` — a log file is how the TUI can log at all)
 - **Safety first:** AUR builds **never run as root** (`nix::geteuid`), PKGBUILD diff always shown, Arch-news intervention guard before upgrades, `--readonly` browse mode, `NO_COLOR` honored
 
 ## 📦 Install
@@ -120,7 +120,7 @@ Files go under `$XDG_DATA_HOME` (`~/.local/share` by default): the AppImage in `
 
 ### Desktop GUI (`pakmap-gui`)
 
-The Tauri companion app: same staged search across pacman/AUR/Flatpak, Updates tab (upgrade-all in one transaction), orphans + cache cleanup, Arch-news intervention banner — unprivileged; pacman/paccache flows go through `pkexec` (the polkit dialog is the confirmation, `--noconfirm` otherwise — no TTY in a GUI).
+The Tauri companion app: same staged search across pacman/AUR/Flatpak with `Ctrl+K` command palette, segmented sort & collapsible source sections, Updates tab (forced re-check, interactive orphan inspection, upgrade-all in one transaction), cache cleanup, and Arch-news intervention banner — unprivileged; pacman/paccache flows go through `pkexec` (the polkit dialog is the confirmation, `--noconfirm` otherwise — no TTY in a GUI).
 
 ```bash
 # from source:
@@ -129,7 +129,7 @@ sudo make install-gui                       # binary + .desktop + hicolor icons
 # or the AUR (once the pakmap-gui package lands — see "From the AUR" above):
 # git clone https://aur.archlinux.org/pakmap-gui.git && (cd pakmap-gui && makepkg -si)
 # or tarball (installs into /usr):
-tar xzf pakmap-gui-0.12.0-x86_64-linux.tar.gz  # from GitHub releases, run as root
+tar xzf pakmap-gui-0.13.0-x86_64-linux.tar.gz  # from GitHub releases, run as root
 ```
 
 Extra deps: `webkit2gtk-4.1`, `nodejs` + `pnpm` (build time), `polkit`; `flatpak` optional. Details: [docs/gui-architecture.md](docs/gui-architecture.md).

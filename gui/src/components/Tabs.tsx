@@ -2,15 +2,7 @@
 // semantics: tabs are the only consumers of Tab/arrow keys here, each panel
 // is labelled by its tab, active tab is aria-selected.
 import { useCallback } from "react";
-
-export type TabId = "search" | "updates" | "news" | "appimages";
-
-export const TABS: { id: TabId; label: string; key: string }[] = [
-  { id: "search", label: "Search", key: "1" },
-  { id: "updates", label: "Updates", key: "2" },
-  { id: "news", label: "News", key: "3" },
-  { id: "appimages", label: "AppImages", key: "4" },
-];
+import { TABS, type TabId } from "../lib/tabs";
 
 export function Tabs({
   active,
@@ -44,27 +36,36 @@ export function Tabs({
       role="tablist"
       aria-label="Areas"
       onKeyDown={onKey}
-      className="flex items-center gap-1 border-b border-border bg-card px-3"
+      className="flex items-center gap-1 rounded-lg border border-border-subtle bg-background/70 p-0.5"
     >
-      {TABS.map((t) => (
-        <button
-          key={t.id}
-          id={`tab-${t.id}`}
-          role="tab"
-          type="button"
-          aria-selected={active === t.id}
-          aria-controls={`panel-${t.id}`}
-          tabIndex={active === t.id ? 0 : -1}
-          onClick={() => onChange(t.id)}
-          className={`cursor-pointer border-b-2 px-3 py-1.5 text-xs transition-colors ${
-            active === t.id
-              ? "border-foreground font-semibold text-foreground"
-              : "border-transparent text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          {t.label}
-        </button>
-      ))}
+      {TABS.map((t) => {
+        const selected = active === t.id;
+        return (
+          <button
+            key={t.id}
+            id={`tab-${t.id}`}
+            role="tab"
+            type="button"
+            aria-selected={selected}
+            aria-controls={`panel-${t.id}`}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(t.id)}
+            className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors ${
+              selected
+                ? "bg-card font-semibold text-foreground shadow-xs ring-1 ring-border"
+                : "text-muted-foreground hover:bg-card-muted/60 hover:text-foreground"
+            }`}
+          >
+            <span>{t.label}</span>
+            <span
+              aria-hidden="true"
+              className="hidden rounded bg-card-muted px-1 font-mono text-2xs text-muted-foreground sm:inline"
+            >
+              {t.key}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

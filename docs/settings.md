@@ -57,6 +57,7 @@ poll_ms = 200             # event poll interval ms (clamped 50..=1000)
 [theme]
 # styles: "fg [on bg] [modifiers]", e.g. "black on cyan bold"
 no_color = false          # disable colored output (mirrors --no-color)
+preset = "default"        # palette preset (default|high-contrast); explicit role keys override it
 border_focused = "cyan"   # focused panel border style
 border_unfocused = "gray" # unfocused panel border style
 border_error = "red bold" # error panel border style
@@ -126,7 +127,7 @@ log_file = ""             # append logs to this file instead of stderr/stdout â€
 #   PAKMAP_GUI_SMOKE_MS, PAKMAP_GUI_FPBUDGET_MS â€” see `pakmap config list`.
 ```
 
-## Keys (78 settings + 5 env knobs)
+## Keys (79 settings + 5 env knobs)
 
 | Key | Group | Kind | Default | Apply | Danger | Description |
 |---|---|---|---|---|---|---|
@@ -159,6 +160,7 @@ log_file = ""             # append logs to this file instead of stderr/stdout â€
 | `tui.debounce_ms` | Advanced | number 50..=5000 | `400` | next-launch | - | search-as-you-type debounce ms (clamped 50..=5000) |
 | `tui.poll_ms` | Advanced | number 50..=1000 | `200` | next-launch | - | event poll interval ms (clamped 50..=1000) |
 | `theme.no_color` | Appearance | bool | `false` | live-preview | - | disable colored output (mirrors --no-color) |
+| `theme.preset` | Appearance | enum(default/high-contrast) | `default` | live-preview | - | palette preset (default\|high-contrast); explicit role keys override it |
 | `theme.border_focused` | Appearance | style string | `cyan` | live-preview | - | focused panel border style |
 | `theme.border_unfocused` | Appearance | style string | `gray` | live-preview | - | unfocused panel border style |
 | `theme.border_error` | Appearance | style string | `red bold` | live-preview | - | error panel border style |

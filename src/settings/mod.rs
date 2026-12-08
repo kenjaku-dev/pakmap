@@ -58,6 +58,7 @@ pub enum FieldId {
     TuiDebounceMs,
     TuiPollMs,
     ThemeNoColor,
+    ThemePreset,
     ThemeBorderFocused,
     ThemeBorderUnfocused,
     ThemeBorderError,
@@ -144,6 +145,7 @@ impl FieldId {
             FieldId::TuiDebounceMs => c.tui.debounce_ms.to_string(),
             FieldId::TuiPollMs => c.tui.poll_ms.to_string(),
             FieldId::ThemeNoColor => c.theme.no_color.to_string(),
+            FieldId::ThemePreset => c.theme.preset.clone(),
             FieldId::ThemeBorderFocused => c.theme.border_focused.clone(),
             FieldId::ThemeBorderUnfocused => c.theme.border_unfocused.clone(),
             FieldId::ThemeBorderError => c.theme.border_error.clone(),
@@ -245,6 +247,9 @@ impl FieldId {
             FieldId::TuiDebounceMs => c.tui.debounce_ms = parse_u64(t)?,
             FieldId::TuiPollMs => c.tui.poll_ms = parse_u64(t)?,
             FieldId::ThemeNoColor => c.theme.no_color = parse_bool(t)?,
+            FieldId::ThemePreset => {
+                c.theme.preset = enum_set(catalog::THEME_PRESET_VALUES, t)?;
+            }
             FieldId::ThemeBorderFocused => c.theme.border_focused = t.to_string(),
             FieldId::ThemeBorderUnfocused => c.theme.border_unfocused = t.to_string(),
             FieldId::ThemeBorderError => c.theme.border_error = t.to_string(),

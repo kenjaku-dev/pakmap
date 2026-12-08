@@ -35,13 +35,17 @@
   --color-foreground: var(--pk-foreground);
   --color-muted-foreground: var(--pk-muted-foreground);
   --color-border: var(--pk-border);
+  --color-border-subtle: color-mix(in oklab, var(--pk-border) 55%, transparent);
   --color-accent: var(--pk-accent);
+  --color-accent-soft: color-mix(in oklab, var(--pk-accent) 14%, transparent);
   --color-on-accent: var(--pk-on-accent);
   --color-accent-secondary: var(--pk-accent-secondary);
+  --color-accent-secondary-soft: color-mix(in oklab, var(--pk-accent-secondary) 14%, transparent);
   --color-accent-tertiary: var(--pk-accent-tertiary);
   /* solid-fill shades — AA-safe under white text in BOTH themes */
   --color-accent-tertiary-strong: var(--pk-accent-tertiary-strong);
   --color-destructive: var(--pk-destructive);
+  --color-destructive-soft: color-mix(in oklab, var(--pk-destructive) 12%, transparent);
   --color-destructive-strong: var(--pk-destructive-strong);
 
   /* AE typography scale — named dense steps stop the arbitrary-text sprawl */
@@ -50,6 +54,11 @@
   --text-nano: 0.6875rem;      /* 11px dense rows/hints */
   --text-nano--line-height: 1.45;
 
+  /* v0.13 dual-font pairing (zero bundle weight): clean system sans for UI
+   * hierarchy, descriptions and dialogs; monospace for package names, versions,
+   * PKGBUILD diffs, keys and tabular telemetry. */
+  --font-sans: "Inter", "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo,
     Consolas, "Liberation Mono", monospace;
 }
@@ -70,7 +79,7 @@
   --pk-accent-secondary: #38bdf8;
   --pk-accent-tertiary: #a78bfa;
   --pk-accent-tertiary-strong: #7c3aed;
-  --pk-destructive: #ef4444;
+  --pk-destructive: #f87171;
   --pk-destructive-strong: #b91c1c;
 
   color-scheme: dark;
@@ -102,10 +111,15 @@ body {
   margin: 0;
   background-color: var(--color-background);
   color: var(--color-foreground);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
 }
 
 /*
@@ -160,6 +174,10 @@ body {
 
   .modal-in {
     animation: modal-in 120ms ease-out;
+  }
+
+  .toast-in {
+    animation: banner-in 140ms ease-out;
   }
 
   /* theme-switch smoothing, scoped to switches only (never first paint) */

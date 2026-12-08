@@ -2,6 +2,11 @@
 PREFIX ?= /usr/local
 # Override for hermetic tests: make install-assets PAKMAP_BIN=<fixture script>
 PAKMAP_BIN ?= target/release/pakmap
+# Arch/CachyOS ships `libcrypto-awslc` under /usr/lib/aws-lc/libcrypto.so; when
+# `-L /usr/lib` precedes `-L /usr/lib/aws-lc` on the link line, mold picks up
+# OpenSSL's libcrypto.so and fails with undefined AWS-LC symbols. Default to the
+# vendored aws-lc-sys build unless the caller explicitly overrides it.
+export AWS_LC_SYS_USE_SYSTEM ?= 0
 
 .PHONY: help build release install install-assets test fmt clippy clean run aur-guard gui-dev gui-release gui-e2e install-gui install-gui-assets uninstall-gui
 
@@ -48,7 +53,7 @@ clippy: ## Lint
 check: ## cargo check — fast dev-loop feedback (no codegen, no binary)
 	cargo check
 
-aur-guard: ## Fail-closed AUR publish pre-flight: make aur-guard V=v0.12.0
+aur-guard: ## Fail-closed AUR publish pre-flight: make aur-guard V=v0.13.0
 	scripts/aur-publish-guard.sh "$(V)"
 
 timings: ## debug build with the timing report -> target/cargo-timings/cargo-timing.html

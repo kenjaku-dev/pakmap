@@ -9,9 +9,9 @@
 //!
 //! std-only + `nix::unistd::geteuid` — no new dependencies (MSRV 1.90).
 
-use std::fs::{File, OpenOptions, symlink_metadata};
+use std::fs::{DirBuilder, File, OpenOptions, symlink_metadata};
 use std::io::{Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
@@ -159,7 +159,13 @@ pub fn ensure_private_dir_if_exists(dir: &Path) -> Result<(), SafetyError> {
 pub fn create_private_dir(dir: &Path) -> Result<(), SafetyError> {
     // AlreadyExists can happen for ANY pre-existing node (file, symlink):
     // treat it as "stat decides below" — mkdir-with-create semantic stays.
-    match std::fs::create_dir_all(dir) {
+    // DirBuilder::mode(0o700) applies to every newly created intermediate dir
+    // AND the leaf, so ambient umask 0002/0000 can never create a group/world-
+    // writable parent that trips ensure_trusted_parent below (while pre-existing
+    // hostile parents stay untouched and are still refused).
+    let mut builder = DirBuilder::new();
+    builder.recursive(true).mode(0o700);
+    match builder.create(dir) {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(io_err(dir, e)),
         Ok(()) => {}
@@ -328,6 +334,13 @@ mod tests {
     #[test]
     fn existing_open_mode_is_tightened_not_rejected() {
         let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // Make the fixture root independent of the runner's ambient umask
+            // (untrusted_parent_is_rejected tests the hostile-parent path).
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let cache = dir.path().join("cache");
         std::fs::create_dir_all(&cache).unwrap();
         #[cfg(unix)]
@@ -342,6 +355,26 @@ mod tests {
             .mode();
         assert_eq!(mode & 0o077, 0, "group/world bits tightened to 0700");
         create_private_dir(&cache).unwrap(); // idempotent
+    }
+
+    #[test]
+    fn nested_private_dir_creates_trusted_intermediates() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let leaf = dir.path().join("pakmap").join("appimages");
+        create_private_dir(&leaf).unwrap();
+        for p in [dir.path().join("pakmap"), leaf] {
+            let mode = std::fs::symlink_metadata(&p).unwrap().permissions().mode();
+            assert_eq!(
+                mode & 0o077,
+                0,
+                "newly created private dir {p:?} must be 0700 regardless of umask"
+            );
+        }
     }
 
     #[test]

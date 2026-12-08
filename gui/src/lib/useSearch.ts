@@ -18,6 +18,8 @@ export interface UseSearch {
   filters: SearchFilters;
   setSource: (s: SourceChoice) => void;
   toggle: (k: "use_regex" | "installed_only" | "orphans_only") => void;
+  /** v0.13: browse local installed or orphan packages directly (empty query allowed) */
+  browseLocal: (kind: "installed" | "orphans") => void;
   run: (immediate?: boolean) => void;
   /** clear query + detail + tear streaming legs down */
   clear: () => void;
@@ -105,16 +107,19 @@ export function useSearch(): UseSearch {
     const deb = Math.max(50, summary?.debounce_ms ?? 400);
     const t = setTimeout(() => {
       const q = queryRef.current.trim();
-      if (q === "") return; // empty query is intentionally inert (per TUI)
-      triggerRef.current(q, filtersRef.current);
+      const f = filtersRef.current;
+      const localOnly = f.installed_only || f.orphans_only;
+      if (q === "" && !localOnly) return; // empty remote query stays inert
+      triggerRef.current(q, f);
     }, deb);
     return () => clearTimeout(t);
   }, [query, filters, summary?.debounce_ms]);
 
   const run = useCallback(() => {
     const q = queryRef.current.trim();
-    if (q === "") return;
-    triggerRef.current(q, filtersRef.current);
+    const f = filtersRef.current;
+    if (q === "" && !f.installed_only && !f.orphans_only) return;
+    triggerRef.current(q, f);
   }, []);
 
   const clear = useCallback(() => {
@@ -129,7 +134,28 @@ export function useSearch(): UseSearch {
   }, []);
 
   const toggle = useCallback((k: "use_regex" | "installed_only" | "orphans_only") => {
-    setFilters((f) => ({ ...f, [k]: !f[k] }));
+    pending.current = true;
+    setFilters((f) => {
+      const next = { ...f, [k]: !f[k] };
+      if (k === "installed_only" && next.installed_only) next.orphans_only = false;
+      if (k === "orphans_only" && next.orphans_only) next.installed_only = false;
+      if (queryRef.current.trim() === "" && !next.installed_only && !next.orphans_only) {
+        pending.current = false;
+        dispatch({ type: "reset" });
+      }
+      return next;
+    });
+  }, []);
+
+  const browseLocal = useCallback((kind: "installed" | "orphans") => {
+    const next: SearchFilters = {
+      ...filtersRef.current,
+      installed_only: kind === "installed",
+      orphans_only: kind === "orphans",
+    };
+    setQuery("");
+    setFilters(next);
+    triggerRef.current("", next);
   }, []);
 
   return {
@@ -142,6 +168,7 @@ export function useSearch(): UseSearch {
     filters,
     setSource,
     toggle,
+    browseLocal,
     run,
     clear,
     summary,

@@ -137,8 +137,8 @@ export async function getMaintenanceNote(): Promise<string | null> {
   return invoke<string | null>("maintenance_note");
 }
 
-export async function getUpdates(): Promise<UpdatesResult> {
-  return invoke<UpdatesResult>("get_updates");
+export async function getUpdates(force = false): Promise<UpdatesResult> {
+  return invoke<UpdatesResult>("get_updates", force ? { force: true } : {});
 }
 
 export async function getNews(): Promise<NewsItemDto[]> {

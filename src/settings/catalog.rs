@@ -217,6 +217,18 @@ pub const ICONS_VALUES: &[EnumVal] = &[
     },
 ];
 
+/// 0.13: palette presets for `theme.preset` — explicit role keys override.
+pub const THEME_PRESET_VALUES: &[EnumVal] = &[
+    EnumVal {
+        name: "default",
+        desc: "balanced terminal palette (WCAG AA on dark backgrounds)",
+    },
+    EnumVal {
+        name: "high-contrast",
+        desc: "boosts muted/status/border roles to white and bold for bright rooms",
+    },
+];
+
 /// 0.12 (TUI phase 3): row density for the results list.
 pub const ROW_DENSITY_VALUES: &[EnumVal] = &[
     EnumVal {
@@ -617,6 +629,17 @@ pub const CATALOG: &[SettingMeta] = &[
         surfaces: CLI_ONLY_STYLE,
         apply: Apply::LivePreview,
         desc: "disable colored output (mirrors --no-color)",
+    },
+    SettingMeta {
+        key: "theme.preset",
+        field: super::FieldId::ThemePreset,
+        kind: Kind::Enum(THEME_PRESET_VALUES),
+        default: "default",
+        group: Group::Appearance,
+        danger: Danger::None,
+        surfaces: TUI_STYLE,
+        apply: Apply::LivePreview,
+        desc: "palette preset (default|high-contrast); explicit role keys override it",
     },
     SettingMeta {
         key: "theme.border_focused",
