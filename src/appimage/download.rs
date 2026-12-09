@@ -12,11 +12,11 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use sha2::{Digest, Sha256};
 
 /// 1 GiB: generous for real AppImages, still a hard bound.
-pub const MAX_BYTES: u64 = 1024 * 1024 * 1024;
+pub(crate) const MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const CHUNK: usize = 64 * 1024;
 const MAX_REDIRECTS: usize = 5;
 
-pub fn valid_hex_sha256(value: &str) -> bool {
+pub(crate) fn valid_hex_sha256(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -123,7 +123,7 @@ fn redirect_target_allowed(url: &url::Url, allow_loopback: bool) -> Result<(), S
 /// Download one HTTPS URL into an already-open file, verifying SHA-256 before
 /// returning. The caller owns the file and is responsible for deleting it on
 /// error (a `NamedTempFile`/`TempFile` guard does this automatically).
-pub fn download_into(
+pub(crate) fn download_into(
     url: &str,
     dest: &mut std::fs::File,
     expected: Option<&str>,

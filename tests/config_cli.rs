@@ -418,3 +418,164 @@ fn clean_json_no_tty_refusal_envelope() {
         "refusing to clean without confirmation (no TTY); set PAKMAP_NOCONFIRM=1 for scripts"
     );
 }
+
+/// v0.13.1 Slice 3.1: explicit `--config <PATH>` must fail honestly (exit 2)
+/// on missing or malformed files instead of silently falling back to defaults.
+#[test]
+fn explicit_config_missing_and_invalid_fail_honestly() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("does-not-exist.toml");
+
+    // Human mode: exit 2 + clear stderr
+    let out = cmd()
+        .args(["--config"])
+        .arg(&missing)
+        .args(["--orphans"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("cannot read"), "expected read error: {err}");
+
+    // JSON mode: exit 2 + stderr JSON error envelope, pure stdout
+    let out = cmd()
+        .args(["--config"])
+        .arg(&missing)
+        .args(["--orphans", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "stdout must stay clean on error");
+    let doc: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert!(
+        doc["error"].as_str().unwrap_or("").contains("cannot read"),
+        "expected JSON error envelope: {doc}"
+    );
+
+    // Malformed TOML: exit 2 + parse error
+    let broken = temp_config(&dir, "[[[ not valid toml");
+    let out = cmd()
+        .args(["--config"])
+        .arg(&broken)
+        .args(["--orphans"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("invalid TOML"), "expected parse error: {err}");
+}
+
+/// v0.13.1 Slice 3.2: `--installed-only` without a query lists local packages
+/// in `--no-tui` and `--json` modes instead of exiting with Usage.
+#[test]
+fn installed_only_empty_query_lists_local_packages() {
+    let out = cmd()
+        .args(["--installed-only", "--no-tui", "--limit", "3", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "expected success, got {:?}: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let items: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(items.len() <= 3);
+    assert!(
+        items.iter().all(|p| p["installed"] == Value::Bool(true)),
+        "all rows must be installed"
+    );
+}
+
+/// v0.13.1 Slice 3.3: human `--clean --dry-run` reports flatpak cleanup even
+/// when pacman cache has 0 reclaimable files.
+#[test]
+fn clean_dry_run_shows_flatpak_note_when_pacman_cache_is_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+
+    let paccache = bin.join("paccache");
+    std::fs::write(
+        &paccache,
+        "#!/bin/sh\necho '==> no candidate packages found for pruning'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&paccache, PermissionsExt::from_mode(0o755)).unwrap();
+
+    let flatpak = bin.join("flatpak");
+    std::fs::write(&flatpak, "#!/bin/sh\necho 'Flatpak 1.15.0'\n").unwrap();
+    std::fs::set_permissions(&flatpak, PermissionsExt::from_mode(0o755)).unwrap();
+
+    let cfg = temp_config(
+        &dir,
+        "[behavior]\nflatpak_enabled = true\nclean_clones_days = 0\n",
+    );
+    let out = cmd()
+        .env(
+            "PATH",
+            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+        )
+        .args(["--clean", "--dry-run", "--no-color", "--config"])
+        .arg(&cfg)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("+ unused flatpak runtimes (no preview available)"),
+        "expected flatpak dry-run note on stderr, got:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        err
+    );
+}
+
+/// v0.13.1 Slice 3.4: `--sort name` and `--sort version` deterministically
+/// order CLI `--json` results.
+#[test]
+fn cli_sort_name_and_version_order_json_output() {
+    let out = cmd()
+        .args([
+            "--installed-only",
+            "--no-tui",
+            "--limit",
+            "15",
+            "--sort",
+            "name",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let items: Vec<Value> = serde_json::from_slice(&out.stdout).unwrap();
+    let names: Vec<String> = items
+        .iter()
+        .map(|p| p["name"].as_str().unwrap().to_lowercase())
+        .collect();
+    let mut sorted_names = names.clone();
+    sorted_names.sort();
+    assert_eq!(names, sorted_names, "expected ascending name order");
+
+    let out_ver = cmd()
+        .args([
+            "--installed-only",
+            "--no-tui",
+            "--limit",
+            "15",
+            "--sort",
+            "version",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(out_ver.status.success());
+    let items_ver: Vec<Value> = serde_json::from_slice(&out_ver.stdout).unwrap();
+    for pair in items_ver.windows(2) {
+        let a = pair[0]["version"].as_str().unwrap();
+        let b = pair[1]["version"].as_str().unwrap();
+        assert!(
+            alpm::vercmp(a, b) != std::cmp::Ordering::Less,
+            "expected descending version order: {a} before {b}"
+        );
+    }
+}

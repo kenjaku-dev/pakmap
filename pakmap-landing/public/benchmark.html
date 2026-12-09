@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>pakmap — مسطرة الإصدارات (v0.7.0 ← v0.13.0)</title>
+<title>pakmap — مسطرة الإصدارات (v0.7.0 ← v0.13.1)</title>
 <script>
 (function(){
   try {
@@ -17,7 +17,7 @@
 </script>
 <style>
   /* ==========================================================================
-     pakmap v0.13.0 Design System — Arabic RTL Benchmark & Release Ledger
+     pakmap v0.13.1 Design System — Arabic RTL Benchmark & Release Ledger
      Dark = brand default; Light = independently designed WCAG 2.1 AA palette
      ========================================================================== */
   :root, :root[data-theme="dark"] {
@@ -571,7 +571,7 @@
         <circle cx="16.4" cy="13.8" r="2.1" fill="#38bdf8"/>
       </svg>
       <span class="brand-name">مسطرة إصدارات pakmap</span>
-      <span class="ver-badge ltr">v0.13.0</span>
+      <span class="ver-badge ltr">v0.13.1</span>
     </a>
 
     <nav class="nav" aria-label="أقسام الصفحة">
@@ -594,10 +594,10 @@
   <!-- ============ HERO ============ -->
   <section class="hero" style="margin-top:0">
     <div>
-      <div class="eyebrow"><span class="pulse"></span> سجل هندسي حيّ وموثّق &middot; <span class="ltr">v0.7.0 → v0.13.0</span></div>
-      <h1>كيف نضج <span class="ltr">pakmap</span> عبر <span class="num">15</span> إصدارًا؟</h1>
+      <div class="eyebrow"><span class="pulse"></span> سجل هندسي حيّ وموثّق &middot; <span class="ltr">v0.7.0 → v0.13.1</span></div>
+      <h1>كيف نضج <span class="ltr">pakmap</span> عبر <span class="num">16</span> إصدارًا؟</h1>
       <p>
-        مسطرة شفافة وموحّدة تقيس كل إصدار من <span class="ltr">v0.7.0</span> حتى <span class="ltr">v0.13.0</span>
+        مسطرة شفافة وموحّدة تقيس كل إصدار من <span class="ltr">v0.7.0</span> حتى <span class="ltr">v0.13.1</span>
         بالميزان نفسه: كل رقم مستخرج مباشرة من وسوم المستودع، سجلات الاختبارات، وبوابات <span class="ltr">CI</span> —
         بلا أرقام مخترعة، وبأوزان تفاعلية تتيح لك إعادة الترتيب حسب أولوياتك.
       </p>
@@ -606,23 +606,23 @@
     <div class="hero-kpis">
       <div class="hkpi">
         <div class="k-lbl">مجموع الفحوص الآلية</div>
-        <span class="k-val c-green">688</span>
-        <div class="k-sub">نمو <span class="num">4.2×</span> منذ <span class="ltr">v0.7.0</span> (<span class="num">164</span>) + <span class="num">13</span> فحص <span class="ltr">axe</span></div>
+        <span class="k-val c-green">697</span>
+        <div class="k-sub">نمو <span class="num">4.25×</span> منذ <span class="ltr">v0.7.0</span> (<span class="num">164</span>) + <span class="num">13</span> فحص <span class="ltr">axe</span></div>
       </div>
       <div class="hkpi">
-        <div class="k-lbl">ثنائي الواجهة <span class="ltr">v0.13.0</span></div>
-        <span class="k-val c-sky">10.38 MB</span>
-        <div class="k-sub"><span class="num">10,376,744 B</span> تحت سقف <span class="num">10.5M</span> بـ <span class="ltr">fat LTO</span></div>
+        <div class="k-lbl">ثنائي الواجهة <span class="ltr">v0.13.1</span></div>
+        <span class="k-val c-sky">10.37 MB</span>
+        <div class="k-sub"><span class="num">10,365,608 B</span> تحت سقف <span class="num">10.5M</span> (&minus;<span class="num">80</span> حزمة بناء)</div>
       </div>
       <div class="hkpi">
-        <div class="k-lbl">محرك الإعدادات الموحّد</div>
-        <span class="k-val c-violet">79 key</span>
-        <div class="k-sub">كتالوج واحد لـ <span class="ltr">CLI / TUI / GUI</span> + <code>theme.preset</code></div>
+        <div class="k-lbl">تسريع البناء التزايدي</div>
+        <span class="k-val c-violet">&minus;54%</span>
+        <div class="k-sub">عزل <span class="ltr">cli/tui</span> عن <span class="ltr">pakmap-gui</span> + <span class="ltr">resolver = "3"</span></div>
       </div>
       <div class="hkpi">
         <div class="k-lbl">اختبارات الواجهة والأمان</div>
         <span class="k-val c-amber">0 warn</span>
-        <div class="k-sub"><span class="ltr">558 Rust · 71 Vitest · 59 E2E · 0 ESLint</span></div>
+        <div class="k-sub"><span class="ltr">567 Rust · 71 Vitest · 59 E2E · 0 ESLint</span></div>
       </div>
     </div>
   </section>
@@ -674,7 +674,7 @@
       <div class="card chart-card">
         <div class="chart-head">
           <div>
-            <h3>نمو الفحوص الآلية (<span class="ltr">v0.7.0 → v0.13.0</span>)</h3>
+            <h3>نمو الفحوص الآلية (<span class="ltr">v0.7.0 → v0.13.1</span>)</h3>
             <div class="chart-sub">أعمدة مكدّسة — انقر على أي عمود لاختيار إصداره</div>
           </div>
           <div class="chart-legend">
@@ -683,7 +683,7 @@
             <span><i class="swatch" style="background:var(--violet)"></i>Playwright E2E</span>
           </div>
         </div>
-        <div class="svg-box"><svg id="testsChart" viewBox="0 0 600 240" role="img" aria-label="مخطط نمو الاختبارات الآلية من v0.7.0 إلى v0.13.0"></svg></div>
+        <div class="svg-box"><svg id="testsChart" viewBox="0 0 600 240" role="img" aria-label="مخطط نمو الاختبارات الآلية من v0.7.0 إلى v0.13.1"></svg></div>
         <div class="chart-note">
           العدّ يشمل الفحوص الفاعلة في <code>cargo test --workspace --locked</code> + <code>vitest</code> + <code>playwright</code>
           (منذ <span class="ltr">v0.10.2</span> يوجد أيضًا اختبار قياس أداء معزول بـ <code>#[ignore]</code> لقياس تسريع العدسة <span class="num">131×</span>).
@@ -704,7 +704,7 @@
         </div>
         <div class="svg-box"><svg id="sizeChart" viewBox="0 0 600 240" role="img" aria-label="مخطط حجم ثنائي الواجهة مقارنة ببوابة السقف"></svg></div>
         <div class="chart-note">
-          في <span class="ltr">v0.13.0</span> بلغ الثنائي المحلي <span class="num">10,376,744 B</span> (هامش <span class="num">123.3 KB</span> تحت البوابة).
+          في <span class="ltr">v0.13.1</span> انخفض الثنائي المحلي إلى <span class="num">10,365,608 B</span> (هامش <span class="num">134.4 KB</span> تحت البوابة) بفضل عزل حزم <span class="ltr">CLI/TUI</span> عن <span class="ltr">pakmap-gui</span>.
           تمييز نقاط <b>منفذ CI</b> عن <b>البناء المحلي</b> يحافظ على صدق المقارنة لأن بناء <span class="ltr">clang+native</span> المحلي يزيد عادة ~<span class="num">30 KB</span> عن حاوية CI.
         </div>
       </div>
@@ -760,7 +760,7 @@
       </div>
       <div class="sec-desc">
         كل محور يحسب درجات كل الوسوم من القائمة النهائية ذاتها — لا معيار مزدوج بين إصدار قديم وجديد.
-        العلامة <span class="ok">✓</span> تعني وجود البند في الإصدار المبروز (<span class="ltr" id="lblA">v0.13.0</span>).
+        العلامة <span class="ok">✓</span> تعني وجود البند في الإصدار المبروز (<span class="ltr" id="lblA">v0.13.1</span>).
       </div>
     </div>
 
@@ -772,11 +772,11 @@
     <div class="sec-head">
       <div>
         <div class="kicker">05 &middot; الخط الزمني الكامل</div>
-        <h2 id="h-time">قصة التطور من <span class="ltr">v0.7.0</span> إلى <span class="ltr">v0.13.0</span></h2>
+        <h2 id="h-time">قصة التطور من <span class="ltr">v0.7.0</span> إلى <span class="ltr">v0.13.1</span></h2>
       </div>
       <div class="pill-bar" id="eraFilters" role="group" aria-label="تصفية الخط الزمني">
-        <button type="button" class="pill" data-era="all" aria-pressed="true">الكل (15)</button>
-        <button type="button" class="pill" data-era="modern" aria-pressed="false">عصر v0.10–v0.13 (8)</button>
+        <button type="button" class="pill" data-era="all" aria-pressed="true">الكل (16)</button>
+        <button type="button" class="pill" data-era="modern" aria-pressed="false">عصر v0.10–v0.13 (9)</button>
         <button type="button" class="pill" data-era="found" aria-pressed="false">عصر التأسيس v0.7–v0.9 (7)</button>
       </div>
     </div>
@@ -802,14 +802,14 @@
       <p class="srcnote">
         <b>المصادر الموثّقة:</b>
         تواريخ الوسوم من <code>git for-each-ref</code>؛ عدّ اختبارات Rust وVitest وPlaywright وaxe من شجرة كل وسم وسجل <code>context.md</code>؛
-        بايتات التاربولات وثنائيات CI من سجلات <code>Shipped QA</code>؛ بايتات <code>v0.11.0</code> و<code>v0.13.0</code> موسومة صراحةً بـ «محلي» لتمييزها عن بناء حاوية CI؛
+        بايتات التاربولات وثنائيات CI من سجلات <code>Shipped QA</code>؛ بايتات <code>v0.11.0</code> و<code>v0.13.0</code> و<code>v0.13.1</code> موسومة صراحةً بـ «محلي» لتمييزها عن بناء حاوية CI؛
         الميزانيات الزمنية من <code>docs/gui-architecture.md</code>.
       </p>
     </div>
   </section>
 
   <footer>
-    <span>آخر تحديث للبيانات: <span class="num">2026-12-08</span> · مستودع <span class="ltr mono">kenjaku-dev/pakmap</span></span>
+    <span>آخر تحديث للبيانات: <span class="num">2026-12-09</span> · مستودع <span class="ltr mono">kenjaku-dev/pakmap</span></span>
     <span>ملف واحد ذاتي الاحتواء · بلا تبعيات خارجية · يعمل بلا إنترنت</span>
   </footer>
 </main>
@@ -818,7 +818,7 @@
 "use strict";
 
 /* ============================================================================
-   1. GROUND-TRUTH DATASET — ALL 15 RELEASES (v0.7.0 -> v0.13.0)
+   1. GROUND-TRUTH DATASET — ALL 16 RELEASES (v0.7.0 -> v0.13.1)
    Every count & byte value verified from git tags, context.md & target/release.
    ============================================================================ */
 var RAW = [
@@ -970,7 +970,7 @@ var RAW = [
     ]
   },
   {
-    v: "v0.13.0", date: "2026-12-08", era: "تحصين + ثورة تصميم GUI", group: "modern", milestone: true, current: true,
+    v: "v0.13.0", date: "2026-12-08", era: "تحصين + ثورة تصميم GUI", group: "modern", milestone: true,
     rust: 558, rustCli: 520, rustGui: 38, e2e: 59, vitest: 71, axe: 13,
     guiBytes: 10376744, sizeKind: "محلي", gateBytes: 10500000, guiTar: null, cliTar: null,
     feedback: "هوية ~0.2s + تجربة v0.13", fb: 95, enforce: 100, perfBonus: 100,
@@ -979,29 +979,40 @@ var RAW = [
       "<b>تحصين النظام وبناء أنظف</b>: DirBuilder::mode(0o700) لمجلدات خاصة آمنة تحت أي umask، تثبيت AWS_LC_SYS_USE_SYSTEM=0 في Makefile، مزامنة pakmap-gui في version-sync.sh، و0 تحذيرات ESLint، وتسريع Vitest (isolate: false → ~8s).",
       "<b>ثورة تصميم وتجربة GUI + theme.preset (79 مفتاحًا)</b>: خطّان متناغمان (sans + mono)، شريط علوي موحّد h-12، لوحة أوامر Ctrl+K، فرز (Relevance/Name/Votes/Popularity)، طيّ مجموعات المصادر، تصفح المثبتات واليتامى بلا نص بحث، تحديث قسري Re-check، وقائمة يتامى تفاعلية مع 13 فحص axe (WCAG 2.1 AA)."
     ]
+  },
+  {
+    v: "v0.13.1", date: "2026-12-09", era: "تسريع البناء + تحسين CLI/TUI + دليل الإطلاق", group: "modern", milestone: true, current: true,
+    rust: 567, rustCli: 529, rustGui: 38, e2e: 59, vitest: 71, axe: 13,
+    guiBytes: 10365608, sizeKind: "محلي", gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "هوية ~0.2s + بناء أسرع 54%", fb: 95, enforce: 100, perfBonus: 100,
+    shasums: true, guard: true, catalogKeys: 79,
+    notes: [
+      "<b>قفزة سرعة البناء ونظافة الشيفرة</b>: عزل ميزات cli/tui عن pakmap-gui (−80 حزمة بناء وتقليص البناء التزايدي >53%)، resolver = \"3\"، تقليم ميزات toml/crossterm/clap، إزالة 47 تحذير unreachable_pub و9 redundant_clone، وتفكيك tui/app.rs (lens/ops/osc52) وmain.rs وتوحيد open_alpm.",
+      "<b>تحسينات CLI/TUI وإصلاحات موثّقة + دليل الإطلاق</b>: خيار الفرز الشامل --sort عبر المصادر في CLI و--json، تصفح --installed-only بلا استعلام، تشديد --config <PATH> (خروج 2 بدل التراجع الصامت)، إصلاح --clean --dry-run لـ Flatpak وإصلاح stats::cache_size، إضافة VotesDesc وشارة [high-contrast] الحية في TUI، ومزامنة mockIpc.ts، وتأسيس docs/release-workflow.md (سياسة SemVer الصارمة)."
+    ]
   }
 ];
 
 var VR = RAW.map(function (r) { return r.v; });
 function vi(v) { return VR.indexOf(v); }
 function total(r) { return r.rust + (r.e2e || 0) + (r.vitest || 0); }
-var MAX_TOTAL = total(RAW[RAW.length - 1]); // 688
+var MAX_TOTAL = total(RAW[RAW.length - 1]); // 697
 
 /* ============================================================================
-   2. FIVE FAIR AXES — SAME RULER ACROSS ALL 15 RELEASES
+   2. FIVE FAIR AXES — SAME RULER ACROSS ALL 16 RELEASES
    ============================================================================ */
 var AXES = [
   {
     key: "reliability", name: "الموثوقية", color: "var(--accent)",
-    formula: "(Rust + E2E + Vitest) ÷ 688 × 100 — مقاسة بأعلى سجل موثّق (v0.13.0)",
+    formula: "(Rust + E2E + Vitest) ÷ 697 × 100 — مقاسة بأعلى سجل موثّق (v0.13.1)",
     score: function (r) { return Math.round(total(r) / MAX_TOTAL * 100); },
-    facts: "نمت التغطية الآلية 4.2× من 164 اختبارًا في v0.7.0 إلى 688 اختبارًا نشطًا في v0.13.0 (558 Rust + 71 Vitest + 59 Playwright E2E) إضافةً إلى 13 فحص وصول axe بلا أي مخالفة."
+    facts: "نمت التغطية الآلية 4.25× من 164 اختبارًا في v0.7.0 إلى 697 اختبارًا نشطًا في v0.13.1 (567 Rust + 71 Vitest + 59 Playwright E2E) إضافةً إلى 13 فحص وصول axe بلا أي مخالفة."
   },
   {
     key: "perf", name: "أداء الإقلاع والاستجابة", color: "var(--sky)",
-    formula: "45% جودة أول ظهور + 30% بوابات الإقلاع والحجم (exit 3/4 + CI) + 25% استجابة وقت التشغيل (عدسة 131×، spawn_blocking، Vitest سريع)",
+    formula: "45% جودة أول ظهور + 30% بوابات الإقلاع والحجم (exit 3/4 + CI) + 25% استجابة وقت التشغيل (عدسة 131×، spawn_blocking، بناء تزايدي أسرع 54%)",
     score: function (r) { return Math.round(0.45 * r.fb + 0.30 * r.enforce + 0.25 * r.perfBonus); },
-    facts: "v0.7.0 فوري في الطرفية بلا تكلفة WebView؛ v0.9.1 أضاف splash (~0.2s)؛ v0.9.2–0.9.3 ألزمت بوابة exit 4 (3s) في CI؛ v0.10.2 سرّعت عدسة TUI بـ 131×؛ v0.11.0 حرّرت خيط الواجهة بـ spawn_blocking لـ 9 أوامر ثقيلة؛ v0.13.0 حافظت على الثنائي تحت سقف 10.5M وسرّعت Vitest ~10×."
+    facts: "v0.7.0 فوري في الطرفية بلا تكلفة WebView؛ v0.9.1 أضاف splash (~0.2s)؛ v0.9.2–0.9.3 ألزمت بوابة exit 4 (3s) في CI؛ v0.10.2 سرّعت عدسة TUI بـ 131×؛ v0.11.0 حرّرت خيط الواجهة بـ spawn_blocking لـ 9 أوامر ثقيلة؛ v0.13.0 سرّعت Vitest ~10×؛ v0.13.1 قلّصت حزم بناء pakmap-gui بـ 80 حزمة واختصرت البناء التزايدي >53% وخفّضت حجم الثنائي 11 KB."
   },
   {
     key: "sec", name: "الأمان والتحصين", color: "var(--violet)",
@@ -1064,7 +1075,7 @@ var AXES = [
   },
   {
     key: "tr", name: "الشفافية والانضباط", color: "var(--amber)",
-    formula: "عدد البنود المتحققة في الإصدار ÷ 11 بندًا موثّقًا × 100",
+    formula: "عدد البنود المتحققة في الإصدار ÷ 12 بندًا موثّقًا × 100",
     items: [
       ["عبارات إنسانية واضحة لا أكواد مبهمة", "v0.7.0"],
       ["إعلان أخطاء repo صراحةً (repo_err)", "v0.8.0"],
@@ -1076,7 +1087,8 @@ var AXES = [
       ["بوابة dead_code_gate + مرجع قياس 19.07µs → 145ns", "v0.10.2"],
       ["--clean --json وملاحظة صيانة صادقة + *_worker_failed", "v0.11.0"],
       ["لقطات AppStream ومصفوفة دقة 60×14→200×50", "v0.12.0"],
-      ["0 تحذيرات ESLint + Re-check قسري + نسخ سجل Ops", "v0.13.0"]
+      ["0 تحذيرات ESLint + Re-check قسري + نسخ سجل Ops", "v0.13.0"],
+      ["دليل release-workflow.md + تشديد --config + مزامنة mockIpc.ts + 0 unreachable_pub", "v0.13.1"]
     ],
     score: function (r) {
       var c = 0;
@@ -1095,12 +1107,12 @@ var PRESETS = {
 };
 
 var WEIGHTS = Object.assign({}, PRESETS.balanced);
-var selA = RAW.length - 1; // v0.13.0
-var selB = vi("v0.9.4");   // previous benchmark anchor
+var selA = RAW.length - 1; // v0.13.1
+var selB = vi("v0.13.0");  // compare against previous release
 var ringMode = "milestones";
 var eraFilter = "all";
 var radarShown = {};
-["v0.8.0", "v0.9.4", "v0.10.0", "v0.12.0", "v0.13.0"].forEach(function (v) { radarShown[v] = true; });
+["v0.8.0", "v0.9.4", "v0.10.0", "v0.13.0", "v0.13.1"].forEach(function (v) { radarShown[v] = true; });
 
 function fmt(n) { return n.toLocaleString("en-US"); }
 function wrapLatin(text) {

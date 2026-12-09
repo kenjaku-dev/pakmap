@@ -110,9 +110,11 @@ reuses the install dialog's copy.
 
 ### Visible sort ring
 
-`T` cycles the sort; any non-default sort appends `· sort:name|repo|version`
-to the results title. Arrival stays unmarked so the v0.10 census titles remain
-byte-exact.
+`T` cycles the sort (`arrival → name → repo → version → votes`); any non-default
+sort appends `· sort:name|repo|version|votes` to the results title. Arrival stays
+unmarked so the v0.10 census titles remain byte-exact. Starting the TUI with
+`--sort <name|votes|popularity|version>` initializes the sort ring directly
+(`popularity` maps to `VotesDesc` / `sort:votes`).
 
 ### Spinner alphabet
 
@@ -247,7 +249,10 @@ The default roles are documented in `docs/settings.md` and `config.example.toml`
 high-contrast preset (white text/borders and bold semantic status roles) at the
 `ThemeStyles::colored` resolution layer only for roles still at their built-in
 default — any explicit `[theme]` key set by the user in any config layer always
-overrides the preset, preserving the layered origin contract untouched.
+overrides the preset, preserving the layered origin contract untouched. In the
+`S` settings modal, switching the draft preset to `high-contrast` immediately
+displays a `[high-contrast]` badge in the live preview strip alongside the
+re-styled color swatches (v0.13.1).
 
 ### Visual rhythm
 

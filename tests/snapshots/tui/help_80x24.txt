@@ -1,4 +1,4 @@
-# pakmap-tui-golden v1 hash=c57d9d229f1aef4e
+# pakmap-tui-golden v1 hash=fe9b26e85b183362
  🔍  Search (install)  │  🗑 Installed (remove)  │  ⬆ Updates
 ╭ Search ──────────────────────────────────────────────────────────────────────╮
 │           ╭ Help (?) ────────────────────────────────────────────╮           │
@@ -17,8 +17,8 @@
 │           │— type                                                │           │
 │           │live, Enter arms it sticky, Esc/F clears, works       │           │
 │           │with CJK names; the list never reorders               │           │
-│           │Sort      : T cycles arrival → name → repo → version  │           │
-│           │desc                                                  │           │
+│           │Sort      : T cycles arrival → name → repo → version →│           │
+│           │votes                                                 │           │
 │           │                                              ▲ 1/3 ▼ │           │
 ╰───────────╰──────────────────────────────────────────────────────╯───────────╯
 Ready — type a query

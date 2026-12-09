@@ -10,10 +10,10 @@ use sha2::{Digest, Sha256};
 
 /// A sanitized desktop entry, safe to use as a filename stem and in output.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DesktopEntry {
-    pub id: String,
-    pub name: String,
-    pub comment: Option<String>,
+pub(crate) struct DesktopEntry {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) comment: Option<String>,
 }
 
 const MAX_LINE: usize = 16 * 1024;
@@ -51,7 +51,10 @@ fn slug(raw: &str) -> String {
 }
 
 /// Parse the `[Desktop Entry]` group of an untrusted desktop file.
-pub fn parse_desktop(raw: &str, override_id: Option<&str>) -> Result<DesktopEntry, &'static str> {
+pub(crate) fn parse_desktop(
+    raw: &str,
+    override_id: Option<&str>,
+) -> Result<DesktopEntry, &'static str> {
     let mut in_group = false;
     let mut typ = None;
     let mut name = None;
@@ -123,7 +126,7 @@ fn fallback_id(name: &str) -> String {
 }
 
 /// Render a brand-new desktop file that launches only our stored binary.
-pub fn rewrite(entry: &DesktopEntry, appimage: &Path) -> Result<String, String> {
+pub(crate) fn rewrite(entry: &DesktopEntry, appimage: &Path) -> Result<String, String> {
     let raw = appimage.display().to_string();
     if raw.chars().any(char::is_control) {
         return Err("install path contains control characters".to_string());

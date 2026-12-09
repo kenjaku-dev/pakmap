@@ -418,6 +418,17 @@ impl Config {
         Self::parse_trusted(&s, path)
     }
 
+    /// Strict load for an explicit `--config <PATH>` flag: returns a clear
+    /// error message when the file cannot be read or contains invalid TOML,
+    /// instead of silently falling back to defaults.
+    pub fn load_from_strict(path: &Path) -> Result<Self, String> {
+        let s = std::fs::read_to_string(path)
+            .map_err(|e| format!("config: cannot read {}: {e}", path.display()))?;
+        toml::from_str::<Self>(&s)
+            .map(Self::normalized)
+            .map_err(|e| format!("config: invalid TOML in {}: {e}", path.display()))
+    }
+
     /// Explicitly trusted parse (XDG config and `--config PATH`). Keep the
     /// old wholesale semantics here; the isolation below never applies to an
     /// explicitly passed path — the user typed it on purpose.
@@ -585,32 +596,32 @@ impl Config {
     }
 }
 
-pub fn parse_source(s: &str) -> crate::cli::Source {
+pub fn parse_source(s: &str) -> crate::model::Source {
     match s.trim().to_lowercase().as_str() {
-        "aur" => crate::cli::Source::Aur,
-        "repo" => crate::cli::Source::Repo,
-        "flatpak" => crate::cli::Source::Flatpak,
-        _ => crate::cli::Source::All,
+        "aur" => crate::model::Source::Aur,
+        "repo" => crate::model::Source::Repo,
+        "flatpak" => crate::model::Source::Flatpak,
+        _ => crate::model::Source::All,
     }
 }
 
-pub fn parse_aur_by(s: &str) -> crate::cli::AurBy {
+pub fn parse_aur_by(s: &str) -> crate::model::AurBy {
     match s.trim().to_lowercase().as_str() {
-        "name" => crate::cli::AurBy::Name,
-        "maintainer" => crate::cli::AurBy::Maintainer,
-        "depends" => crate::cli::AurBy::Depends,
-        "makedepends" => crate::cli::AurBy::Makedepends,
-        "optdepends" => crate::cli::AurBy::Optdepends,
-        "checkdepends" => crate::cli::AurBy::Checkdepends,
-        _ => crate::cli::AurBy::NameDesc,
+        "name" => crate::model::AurBy::Name,
+        "maintainer" => crate::model::AurBy::Maintainer,
+        "depends" => crate::model::AurBy::Depends,
+        "makedepends" => crate::model::AurBy::Makedepends,
+        "optdepends" => crate::model::AurBy::Optdepends,
+        "checkdepends" => crate::model::AurBy::Checkdepends,
+        _ => crate::model::AurBy::NameDesc,
     }
 }
 
 impl Config {
-    pub fn effective_source(&self) -> crate::cli::Source {
+    pub fn effective_source(&self) -> crate::model::Source {
         parse_source(&self.search.source)
     }
-    pub fn effective_aur_by(&self) -> crate::cli::AurBy {
+    pub fn effective_aur_by(&self) -> crate::model::AurBy {
         parse_aur_by(&self.search.by)
     }
     pub fn aur_rpc_url(&self) -> String {

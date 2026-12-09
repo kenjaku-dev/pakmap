@@ -133,67 +133,8 @@ pub enum SearchStage {
     Done,
 }
 
-/// v0.10.1 phase 4: the view-ordering ring behind `T` — arrival (reset)
-/// → name asc → repo asc → version desc. A pure view lens input: it never
-/// touches `self.packages` (D2), only the order `view_indices` hands the
-/// list widget. Version desc orders by `alpm::vercmp` (segment-aware, so
-/// `1.10` sits above `1.9`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SortCycle {
-    Arrival,
-    NameAsc,
-    RepoAsc,
-    VersionDesc,
-}
-
-// v0.10.1 phase 5 — `y` yank (OSC 52): the row's NAME leaves via the
-// terminal's clipboard through the xterm OSC 52 standard
-// (`\x1b]52;c;<base64>\x07`), written through the crossterm queue — no
-// clipboard crate (ssh-surviving by design), and base64 is hand-rolled
-// here because the no-new-dependency rule covers the encode direction
-// only.
-
-/// Standard-alphabet base64 (A–Z a–z 0–9 + /, `=` pad) — byte-groups with
-/// a 2/1 leftover tail, exactly the encoder the OSC 52 body needs.
-fn base64_encode(data: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for chunk in data.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).map_or(0, |&v| v as u32);
-        let b2 = chunk.get(2).map_or(0, |&v| v as u32);
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[(n >> 18) as usize & 0x3f] as char);
-        out.push(TABLE[(n >> 12) as usize & 0x3f] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[(n >> 6) as usize & 0x3f] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[n as usize & 0x3f] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
-/// The pure yank envelope: ESC ] 52 ; c ; base64(UTF-8 bytes) BEL.
-fn osc52_copy_seq(name: &str) -> String {
-    format!("\x1b]52;c;{}\x07", base64_encode(name.as_bytes()))
-}
-
-/// The write site: queue (not execute — the frame owns the flush rhythm)
-/// the sequence onto stdout and flush once; unsupported terminals eat it
-/// silently (the plan's nondetectable refusal — the flash + README line
-/// carry the honesty).
-fn queue_osc52(seq: &str) {
-    use std::io::Write as _;
-    let mut out = std::io::stdout();
-    let _ = crossterm::queue!(out, crossterm::style::Print(seq.to_string()));
-    let _ = out.flush();
-}
+pub use super::lens::SortCycle;
+use super::osc52::{osc52_copy_seq, queue_osc52};
 
 /// One planned/arrived leg of a staged search (phase 4): `arrived` flips
 /// once the leg's message reaches the poll loop; `count` is its row payload
@@ -285,7 +226,7 @@ impl StagedLegs {
 
 /// 0.12 (TUI phase 2): a leg failure reason trimmed to a strip-friendly size
 /// (the full error stays in the log; the status line carries this short form).
-fn short_reason(s: String) -> String {
+fn short_reason(s: &str) -> String {
     s.chars().take(24).collect()
 }
 
@@ -437,14 +378,14 @@ pub struct App {
     /// swap and the two clears). Direct out-of-band fills (tests, the
     /// body.rs census test) are caught by the len term inside
     /// `lens_fingerprint` instead — one number, never read alone.
-    packages_epoch: u64,
+    pub(super) packages_epoch: u64,
     /// The per-frame view cache (S2): `view_indices()` recomputes only
     /// when `lens_fingerprint()` moves — the immediate-mode draw's two
     /// body.rs calls per frame plus the event-path view_package/view_len
     /// calls collapse to cache hits between lens changes. Selection
     /// moves and redraws never invalidate. Borrow-safe by serving
     /// clones; no borrowed content ever escapes the method.
-    view_cache: RefCell<Option<(u64, Vec<usize>)>>,
+    pub(super) view_cache: RefCell<Option<(u64, Vec<usize>)>>,
     /// Phase 4 debug instrumentation: the `?` help popup appends a debug-only
     /// timing line when this is `Some` (set by `PAKMAP_TUI_DEBUG` through the
     /// statuses; default builds append nothing).
@@ -456,7 +397,7 @@ pub struct App {
     search_cache: HashMap<String, Vec<Package>>,
     search_cache_order: VecDeque<String>,
     /// Redraw only when state changed (or while loading) instead of every poll tick.
-    dirty: bool,
+    pub(super) dirty: bool,
     /// Last full draw — while a search is in flight without state changes,
     /// redraws are throttled to ~2fps (spinner still animates, list rebuilds stop).
     last_draw: Instant,
@@ -558,7 +499,7 @@ impl App {
     }
 
     /// The semantic symbol for the active glyph set (ASCII-safe in ascii mode).
-    fn glyph(&self, g: super::ui::chrome::Glyph) -> &'static str {
+    pub(super) fn glyph(&self, g: super::ui::chrome::Glyph) -> &'static str {
         super::ui::chrome::glyph(self, g)
     }
 
@@ -655,6 +596,7 @@ impl App {
         app.aur_by = cli.by;
         app.use_regex = cli.regex;
         app.installed_only = cli.installed_only;
+        app.sort = SortCycle::from_sort_order(cli.sort);
         app.no_color = cli.no_color || cfg.theme.no_color || std::env::var("NO_COLOR").is_ok();
         app.readonly = cli.readonly || cfg.is_readonly();
         app.config = cfg.clone();
@@ -711,7 +653,7 @@ impl App {
         self.search_cache.insert(key, pkgs);
     }
 
-    fn clear_cache(&mut self) {
+    pub(super) fn clear_cache(&mut self) {
         self.search_cache.clear();
         self.search_cache_order.clear();
         self.staged_packages.clear();
@@ -767,7 +709,6 @@ impl App {
         self.last_query = query.clone();
         if self.mode == Mode::Installed {
             // Remember per-mode query for Tab restore
-            self.last_query_installed = query.clone();
             if total == 0 {
                 self.status = if query.is_empty() {
                     if self.orphans_only {
@@ -783,8 +724,9 @@ impl App {
             } else {
                 self.status = format!("Installed {} (local {})", total, total);
             }
+            self.last_query_installed = query;
         } else if self.mode == Mode::Updates {
-            self.last_query_updates = query.clone();
+            self.last_query_updates = query;
             let aur_count = self.packages.iter().filter(|p| p.repo == "aur").count();
             let flatpak_count = self.packages.iter().filter(|p| p.repo == "flatpak").count();
             let repo_count = total
@@ -799,7 +741,6 @@ impl App {
                 );
             }
         } else {
-            self.last_query_search = query.clone();
             let aur_count = self.packages.iter().filter(|p| p.repo == "aur").count();
             let flatpak_count = self.packages.iter().filter(|p| p.repo == "flatpak").count();
             let repo_count = total
@@ -813,6 +754,7 @@ impl App {
                     total, repo_count, aur_count, flatpak_count
                 );
             }
+            self.last_query_search = query;
         }
         self.dirty = true;
     }
@@ -909,7 +851,7 @@ impl App {
     /// an empty filter list all; Search with an empty query CLEARS instead
     /// of listing — four trigger sites carried the identical expression,
     /// each with this comment's line-by-line semantics.
-    fn should_fetch_results(&self) -> bool {
+    pub(super) fn should_fetch_results(&self) -> bool {
         !matches!(self.mode, Mode::Search) || !self.input.value().trim().is_empty()
     }
 
@@ -1562,12 +1504,7 @@ impl App {
                         .selected()
                         .and_then(|i| self.view_package(i))
                         .map(|p| p.name.clone());
-                    self.sort = match self.sort {
-                        SortCycle::Arrival => SortCycle::NameAsc,
-                        SortCycle::NameAsc => SortCycle::RepoAsc,
-                        SortCycle::RepoAsc => SortCycle::VersionDesc,
-                        SortCycle::VersionDesc => SortCycle::Arrival,
-                    };
+                    self.sort = self.sort.next();
                     self.resync_keeping_row(keep);
                 }
             }
@@ -1754,236 +1691,7 @@ impl App {
         Ok(())
     }
 
-    /// 0.12 (TUI phase 4): one logical page = the visible list rows minus
-    /// the two border rows, from the same geometry the renderer uses.
-    fn list_page_rows(&self) -> usize {
-        let reg = super::ui::layout::regions(
-            self.frame_area.get(),
-            self.config.tui.show_tabs,
-            self.config.tui.layout_search.max(2),
-            self.config.tui.layout_results_min.max(4),
-            self.filter_draft.is_some(),
-        );
-        reg.results.height.saturating_sub(2) as usize
-    }
-
-    fn page_list(&mut self, delta: isize) {
-        let len = self.view_len();
-        if len == 0 {
-            return;
-        }
-        let page = self.list_page_rows().max(1) as isize;
-        let cur = self.list_state.selected().unwrap_or(0) as isize;
-        let next = (cur + delta * page).clamp(0, (len - 1) as isize) as usize;
-        self.list_state.select(Some(next));
-    }
-
-    fn select_next(&mut self) {
-        let len = self.view_len();
-        if len == 0 {
-            return;
-        }
-        let i = match self.list_state.selected() {
-            Some(i) => (i + 1) % len,
-            None => 0,
-        };
-        self.list_state.select(Some(i));
-    }
-
-    /// The row under the focus cursor, if any — the preview pane's handler
-    /// reads this every frame (phase 4); no extra state, selection IS the
-    /// pane's instruction. v0.10.1 phase 3: the cursor addresses the
-    /// projected view, so the package resolves through the lens.
-    pub fn selected_package(&self) -> Option<&Package> {
-        let i = self.list_state.selected()?;
-        self.view_package(i)
-    }
-
-    // -----------------------------------------------------------------
-    // v0.10.1 phase 3: the results view lens (`F` quick filter)
-    // -----------------------------------------------------------------
-
-    /// The active lens needle, if any: the open line's live draft wins,
-    /// the armed sticky filter otherwise; empty text never filters.
-    pub fn active_filter(&self) -> Option<&str> {
-        let text = self
-            .filter_draft
-            .as_ref()
-            .map(|inp| inp.value())
-            .or(self.filter_armed.as_deref());
-        text.filter(|t| !t.is_empty())
-    }
-
-    /// The lens fingerprint (S2): a cheap composite hash naming every
-    /// input the projection consults — packages identity (epoch + len;
-    /// the len term also keeps out-of-band fills, as in tests, off the
-    /// stale path), the active needle (draft wins / armed sticky), the
-    /// sort ring position. NOT inputs: selection, focus, loading state —
-    /// selection moves and redraws must cache-hit. The plan's
-    /// "flatpak-visible flag" guess is subsumed by the epoch: every
-    /// population change (mode/leg swaps included) passes a packages
-    /// write site.
-    fn lens_fingerprint(&self) -> u64 {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
-        let mut h = DefaultHasher::new();
-        self.packages_epoch.hash(&mut h);
-        self.packages.len().hash(&mut h);
-        self.active_filter().hash(&mut h);
-        (self.sort as u8).hash(&mut h);
-        h.finish()
-    }
-
-    /// The lens: indices into `self.packages` the list widget renders.
-    /// Absent filter = the identity view (byte-equal to the pre-lens
-    /// render); a needle narrows case-insensitively over the NAME
-    /// (exact-fold, CJK-safe) — the list itself is never reordered.
-    /// S2 memoization: the recomputation runs only when the fingerprint
-    /// moves; hits serve a clone by value (no borrowed escape).
-    pub fn view_indices(&self) -> Vec<usize> {
-        let fp = self.lens_fingerprint();
-        if let Some((f, view)) = &*self.view_cache.borrow()
-            && *f == fp
-        {
-            return view.clone();
-        }
-        let view = self.compute_view_indices();
-        *self.view_cache.borrow_mut() = Some((fp, view.clone()));
-        view
-    }
-
-    /// The pure projection (the pre-S2 `view_indices` body — kept intact
-    /// as the cache-miss path): filter → sort → render.
-    fn compute_view_indices(&self) -> Vec<usize> {
-        let mut view: Vec<usize> = match self.active_filter() {
-            None => (0..self.packages.len()).collect(),
-            Some(needle) => {
-                let needle = needle.to_lowercase();
-                self.packages
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| p.name.to_lowercase().contains(&needle))
-                    .map(|(i, _)| i)
-                    .collect()
-            }
-        };
-        // Phase 4: the lens composes filter → sort → render. The sort
-        // orders the FILTERED survivors; `self.packages` itself is
-        // untouched in every branch (reset = arrival order).
-        match self.sort {
-            SortCycle::Arrival => {}
-            SortCycle::NameAsc => view.sort_by(|&l, &r| {
-                let (a, b) = (&self.packages[l], &self.packages[r]);
-                a.name
-                    .to_lowercase()
-                    .cmp(&b.name.to_lowercase())
-                    .then_with(|| a.name.cmp(&b.name))
-            }),
-            SortCycle::RepoAsc => view.sort_by(|&l, &r| {
-                let (a, b) = (&self.packages[l], &self.packages[r]);
-                a.repo
-                    .to_lowercase()
-                    .cmp(&b.repo.to_lowercase())
-                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                    .then_with(|| a.name.cmp(&b.name))
-            }),
-            SortCycle::VersionDesc => view.sort_by(|&l, &r| {
-                let (a, b) = (&self.packages[l], &self.packages[r]);
-                // Segment-aware desc (vercmp: 1.10 > 1.9, epoch-aware);
-                // equal versions tie-break by folded name asc so the
-                // cycle is total and deterministic.
-                alpm::vercmp(b.version.clone(), a.version.clone()).then_with(|| {
-                    a.name
-                        .to_lowercase()
-                        .cmp(&b.name.to_lowercase())
-                        .then_with(|| a.name.cmp(&b.name))
-                })
-            }),
-        }
-        view
-    }
-
-    /// View-projected row: the package a list-selection index addresses.
-    pub fn view_package(&self, i: usize) -> Option<&Package> {
-        self.view_indices()
-            .into_iter()
-            .nth(i)
-            .and_then(|pi| self.packages.get(pi))
-    }
-
-    /// View length (the list-census denominator and wrap bound).
-    pub fn view_len(&self) -> usize {
-        self.view_indices().len()
-    }
-
-    /// Re-seat the selection inside the current view after a lens change:
-    /// the focused row keeps its place by NAME; a row outside the lens
-    /// falls back to the top row (the same reset `apply_results` uses)
-    /// and an empty view de-selects.
-    pub fn resync_after_view_change(&mut self) {
-        let keep = self
-            .list_state
-            .selected()
-            .and_then(|i| self.view_package(i))
-            .map(|p| p.name.clone());
-        self.resync_keeping_row(keep);
-    }
-
-    /// The shared seat logic over a CAPTURED name (resync calls it with
-    /// the current seat's name; the sort cycle captures BEFORE mutating
-    /// the ordering, so the seat reads the pre-sort view).
-    fn resync_keeping_row(&mut self, keep: Option<String>) {
-        let view = self.view_indices();
-        self.list_state.select(if view.is_empty() {
-            None
-        } else {
-            keep.and_then(|name| view.iter().position(|&pi| self.packages[pi].name == name))
-                .or(Some(0))
-        });
-        self.dirty = true;
-    }
-
-    /// `F` (list focus): toggles the filter machinery. Fully off → opens
-    /// the line (empty draft); the line open → cancels everything
-    /// (clears the live draft; nothing can be armed while open — the
-    /// invariant `Some(draft) ⇒ armed.is_none()`); armed sticky → off.
-    fn toggle_filter(&mut self) {
-        if self.filter_draft.take().is_some() {
-            self.filter_armed = None;
-        } else if self.filter_armed.take().is_some() {
-            // armed → off (second-F toggle)
-        } else {
-            self.filter_draft = Some(tui_input::Input::default());
-        }
-        self.resync_after_view_change();
-    }
-
-    /// Phase 4 selection memory capture: keep the focused row's *name* for
-    /// the next population swap. Sticky — only a real focus overwrites, so
-    /// a sweep over an already-cleared list cannot erase what a previous
-    /// selection remembered (rapid double-Tab keeps the intent).
-    fn remember_focus_row(&mut self) {
-        if let Some(name) = self
-            .list_state
-            .selected()
-            .and_then(|i| self.view_package(i))
-            .map(|p| p.name.clone())
-        {
-            self.selected_remembered = Some(name);
-        }
-    }
-
-    fn select_prev(&mut self) {
-        let len = self.view_len();
-        if len == 0 {
-            return;
-        }
-        let i = match self.list_state.selected() {
-            Some(i) => i.checked_sub(1).unwrap_or(len - 1),
-            None => 0,
-        };
-        self.list_state.select(Some(i));
-    }
+    // View lens, sort ring, and list-selection helpers live in `super::lens`.
 
     // -----------------------------------------------------------------
     // v0.10.1 phase 1: Updates joins the staged protocol
@@ -2206,13 +1914,12 @@ impl App {
             let limit = self.limit;
             let use_regex = self.use_regex;
             let orphans_only = self.orphans_only;
-            let query_clone = query.clone();
             let (tx, rx) = mpsc::channel();
             self.search_rx = Some(rx);
             thread::spawn(move || {
-                let mut res = crate::search::repo::search_local(&query_clone, limit, use_regex)
+                let mut res = crate::search::repo::search_local(&query, limit, use_regex)
                     .or_else(|_| {
-                        crate::search::repo::search_local_fallback(&query_clone, limit, use_regex)
+                        crate::search::repo::search_local_fallback(&query, limit, use_regex)
                     })
                     .unwrap_or_default();
                 if orphans_only {
@@ -2236,7 +1943,7 @@ impl App {
                 let _ = tx.send(SearchMsg {
                     search_id,
                     stage: SearchStage::Done,
-                    query: query_clone,
+                    query,
                     packages: res,
                 });
             });
@@ -2291,7 +1998,7 @@ impl App {
         // spawn-guard matrix the orchestrator uses — one truth, no drift.
         let flatpak_on = self.flatpak_leg_on();
         self.legs = Some(StagedLegs::new(
-            query.clone(),
+            query,
             planned_legs(source, installed_only, flatpak_on),
         ));
 
@@ -2322,7 +2029,7 @@ impl App {
                             .unwrap_or_else(|e| {
                                 tracing::warn!(err=?e, "repo search failed");
                                 le0.lock().unwrap_or_else(|p| p.into_inner())[0] =
-                                    Some(short_reason(e.to_string()));
+                                    Some(short_reason(&e.to_string()));
                                 vec![]
                             });
                     timer.finish(out.len());
@@ -2342,7 +2049,7 @@ impl App {
                             .unwrap_or_else(|e| {
                                 tracing::warn!(err=?e, "AUR blocking search failed");
                                 le1.lock().unwrap_or_else(|p| p.into_inner())[1] =
-                                    Some(short_reason(e.to_string()));
+                                    Some(short_reason(&e.to_string()));
                                 vec![]
                             });
                     timer.finish(out.len());
@@ -2362,7 +2069,7 @@ impl App {
                             .unwrap_or_else(|e| {
                                 tracing::warn!(err=?e, "flatpak search failed");
                                 le2.lock().unwrap_or_else(|p| p.into_inner())[2] =
-                                    Some(short_reason(e.to_string()));
+                                    Some(short_reason(&e.to_string()));
                                 vec![]
                             });
                     timer.finish(out.len());
@@ -2440,338 +2147,8 @@ impl App {
         Ok(())
     }
 
-    fn do_install(&mut self, pkg: Package, terminal: &mut DefaultTerminal) -> Result<()> {
-        if self.readonly {
-            self.popup = Popup::Message("Readonly mode — install disabled".into());
-            self.set_status(StatusKind::Warn, "Refused install: readonly mode");
-            self.dirty = true;
-            return Ok(());
-        }
-        // Suspend TUI and run pacman / makepkg / flatpak per aur-guides + tui-design lifecycle
-        let pkg_clone = pkg.clone();
-        let is_aur = pkg.repo == "aur";
-        let is_flatpak = pkg.repo == "flatpak";
-        let name = pkg.name.clone();
-        let name_for_closure = name.clone();
-        let cfg_for_closure = self.config.clone();
-
-        // Prepare install function that runs outside TUI
-        // Phase 4: say what is about to happen before handing the TTY over,
-        // and time the suspended command for the status/log feedback.
-        self.set_status(StatusKind::Info, "Running pacman — terminal handed over");
-        let started = Instant::now();
-        let install_result =
-            super::super::tui::suspend_and_run(terminal, self.config.tui.mouse, move || {
-                if is_flatpak {
-                    // Updates-tab rows carry installed=true (built from PkgUpdate);
-                    // Search rows carry installed=false. Update vs install follows.
-                    if pkg_clone.installed {
-                        crate::sources::update_flatpak_package(&name_for_closure, &cfg_for_closure)
-                    } else {
-                        crate::sources::install_flatpak_package(&name_for_closure, &cfg_for_closure)
-                    }
-                } else if is_aur {
-                    crate::install::aur::install_aur_package(&pkg_clone)
-                } else {
-                    crate::install::repo::install_repo_package(&name_for_closure)
-                }
-            });
-
-        let duration = Self::format_duration(started.elapsed());
-        match install_result {
-            Ok(()) => {
-                if is_flatpak {
-                    crate::sources::invalidate_flatpak_memo();
-                    crate::sources::invalidate_flatpak_list_memo();
-                }
-                let text = format!(
-                    "{} Installed {name} in {duration}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Success)
-                );
-                self.set_status(StatusKind::Success, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("install", &name, &text, &duration);
-            }
-            Err(e) => {
-                let text = format!(
-                    "{} Failed {name}: {e}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Error)
-                );
-                self.set_status(StatusKind::Error, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("install", &name, &text, &duration);
-            }
-        }
-        // Refresh package list to update [installed] marker — force even if query==last_query
-        self.last_query.clear();
-        self.clear_cache();
-        self.dirty = true;
-        self.trigger_search();
-        Ok(())
-    }
-
-    fn do_remove(&mut self, pkg: Package, terminal: &mut DefaultTerminal) -> Result<()> {
-        if self.readonly {
-            self.popup = Popup::Message("Readonly mode — remove disabled".into());
-            self.set_status(StatusKind::Warn, "Refused remove: readonly mode");
-            self.dirty = true;
-            return Ok(());
-        }
-        let name = pkg.name.clone();
-        let name_for_closure = name.clone();
-        let cfg = self.config.clone();
-        let flag_preview = cfg.remove_flag_arg();
-        let is_flatpak = pkg.repo == "flatpak";
-
-        self.set_status(StatusKind::Info, "Running pacman — terminal handed over");
-        let started = Instant::now();
-        let remove_result =
-            super::super::tui::suspend_and_run(terminal, self.config.tui.mouse, move || {
-                if is_flatpak {
-                    crate::sources::remove_flatpak_package(&name_for_closure, &cfg)
-                } else {
-                    crate::install::remove::remove_package_with_config(&name_for_closure, &cfg)
-                }
-            });
-
-        let duration = Self::format_duration(started.elapsed());
-        match remove_result {
-            Ok(()) => {
-                let marker = if is_flatpak {
-                    "flatpak"
-                } else {
-                    flag_preview.as_str()
-                };
-                if is_flatpak {
-                    crate::sources::invalidate_flatpak_memo();
-                    crate::sources::invalidate_flatpak_list_memo();
-                }
-                let text = format!(
-                    "{} Removed {name} ({marker}) in {duration}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Success)
-                );
-                self.set_status(StatusKind::Success, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("remove", &name, &text, &duration);
-            }
-            Err(e) => {
-                let text = format!(
-                    "{} Failed {name}: {e}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Error)
-                );
-                self.set_status(StatusKind::Error, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("remove", &name, &text, &duration);
-            }
-        }
-        // Refresh installed list — force even if filter unchanged
-        self.last_query.clear();
-        self.last_query_installed.clear();
-        self.clear_cache();
-        self.dirty = true;
-        self.trigger_search();
-        Ok(())
-    }
-
-    fn do_refresh(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
-        if self.readonly {
-            self.popup = Popup::Message("Readonly mode — refresh disabled".into());
-            self.set_status(StatusKind::Warn, "Refused refresh: readonly mode");
-            self.dirty = true;
-            return Ok(());
-        }
-        // Suspend TUI and run `sudo pacman -Sy` with inherited stdio (real TTY for sudo)
-        let cfg = self.config.clone();
-        self.set_status(StatusKind::Info, "Running pacman — terminal handed over");
-        let started = Instant::now();
-        let refresh_result =
-            super::super::tui::suspend_and_run(terminal, self.config.tui.mouse, move || {
-                crate::install::refresh::refresh_sync_db(&cfg)
-            });
-
-        let duration = Self::format_duration(started.elapsed());
-        match refresh_result {
-            Ok(()) => {
-                let text = format!(
-                    "{} Sync databases refreshed in {duration}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Success)
-                );
-                self.set_status(StatusKind::Success, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("refresh", "sync databases", &text, &duration);
-            }
-            Err(e) => {
-                let text = format!(
-                    "{} Refresh failed: {e}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Error)
-                );
-                self.set_status(StatusKind::Error, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("refresh", "sync databases", &text, &duration);
-            }
-        }
-        // Sync DBs changed — force re-query even if query==last_query
-        self.last_query.clear();
-        self.last_query_search.clear();
-        self.last_query_installed.clear();
-        self.last_query_updates.clear();
-        self.clear_cache();
-        crate::updates::invalidate_aur_memo();
-        crate::sources::invalidate_flatpak_memo();
-        self.dirty = true;
-        if self.should_fetch_results() {
-            self.is_loading = true;
-            self.trigger_search();
-        }
-        Ok(())
-    }
-
-    fn do_upgrade(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
-        if self.readonly {
-            self.popup = Popup::Message("Readonly mode — upgrade disabled".into());
-            self.set_status(StatusKind::Warn, "Refused upgrade: readonly mode");
-            self.dirty = true;
-            return Ok(());
-        }
-        // 5.1: news warning already surfaced inline in the popup (set on `U`);
-        // confirming here means the user read it — proceed directly.
-        // Flatpak refs upgrade alongside pacman (best-effort, no sudo).
-        let cfg = self.config.clone();
-        self.set_status(StatusKind::Info, "Running pacman — terminal handed over");
-        let started = Instant::now();
-        let res = super::super::tui::suspend_and_run(
-            terminal,
-            self.config.tui.mouse,
-            move || -> anyhow::Result<()> {
-                crate::install::upgrade::upgrade_system(&cfg)?;
-                if let Err(e) = crate::sources::update_all_flatpak(&cfg) {
-                    eprintln!("warning: flatpak update failed: {e}");
-                }
-                Ok(())
-            },
-        );
-        let duration = Self::format_duration(started.elapsed());
-        match res {
-            Ok(()) => {
-                let text = format!(
-                    "{} System upgraded in {duration}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Success)
-                );
-                self.set_status(StatusKind::Success, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("upgrade-all", "system", &text, &duration);
-            }
-            Err(e) => {
-                let text = format!(
-                    "{} Upgrade failed: {e}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Error)
-                );
-                self.set_status(StatusKind::Error, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("upgrade-all", "system", &text, &duration);
-            }
-        }
-        self.last_query.clear();
-        self.last_query_search.clear();
-        self.last_query_installed.clear();
-        self.last_query_updates.clear();
-        self.clear_cache();
-        crate::updates::invalidate_aur_memo();
-        crate::sources::invalidate_flatpak_memo();
-        crate::sources::invalidate_flatpak_list_memo();
-        self.dirty = true;
-        if self.should_fetch_results() {
-            self.is_loading = true;
-            self.trigger_search();
-        }
-        Ok(())
-    }
-
-    fn do_clean(
-        &mut self,
-        files: usize,
-        bytes: u64,
-        flatpak: bool,
-        clones: crate::install::clean::ClonePlan,
-        terminal: &mut DefaultTerminal,
-    ) -> Result<()> {
-        if self.readonly {
-            self.popup = Popup::Message("Readonly mode — clean disabled".into());
-            self.set_status(StatusKind::Warn, "Refused clean: readonly mode");
-            self.dirty = true;
-            return Ok(());
-        }
-        // Popup confirm covers both stages: force -y downstream.
-        let keep = self.config.behavior.clean_keep.max(1);
-        let cfg = self.config.clone();
-        self.set_status(StatusKind::Info, "Running paccache — terminal handed over");
-        let started = Instant::now();
-        let res = super::super::tui::suspend_and_run(
-            terminal,
-            self.config.tui.mouse,
-            move || -> anyhow::Result<bool> {
-                if files > 0 {
-                    crate::install::clean::run_clean(&cfg, keep)?;
-                }
-                if flatpak {
-                    let mut cfg_fp = cfg.clone();
-                    cfg_fp.behavior.flatpak_noconfirm = true;
-                    crate::sources::clean_unused_flatpak(&cfg_fp)?;
-                }
-                if clones.dirs > 0 {
-                    // v0.10.x phase 2: user-owned dirs, never root; the prune
-                    // re-scans so it acts on the truth at delete time.
-                    crate::install::clean::prune_stale_clones(&cfg)?;
-                }
-                Ok(flatpak)
-            },
-        );
-        let duration = Self::format_duration(started.elapsed());
-        match res {
-            Ok(fp) => {
-                let size = crate::stats::human_bytes(bytes);
-                let mut body = format!("Cleaned {files} files ({size})");
-                if clones.dirs > 0 {
-                    body.push_str(&format!(" + {} AUR clone dirs", clones.dirs));
-                }
-                if fp {
-                    body.push_str(" + flatpak unused");
-                    // P5 audit: the unused-runtime drop changed the flatpak
-                    // inventory — the 60s list memo must not serve stale rows.
-                    crate::sources::invalidate_flatpak_list_memo();
-                }
-                let text = format!(
-                    "{} {body} in {duration}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Success)
-                );
-                self.set_status(StatusKind::Success, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("clean", &format!("{files} files"), &text, &duration);
-            }
-            Err(e) => {
-                let text = format!(
-                    "{} Clean failed: {e}",
-                    self.glyph(crate::tui::ui::chrome::Glyph::Error)
-                );
-                self.set_status(StatusKind::Error, text.clone());
-                self.popup = Popup::Message(text.clone());
-                self.log_op("clean", &format!("{files} files"), &text, &duration);
-            }
-        }
-        self.last_query.clear();
-        self.last_query_search.clear();
-        self.last_query_installed.clear();
-        self.last_query_updates.clear();
-        self.clear_cache();
-        crate::updates::invalidate_aur_memo();
-        crate::sources::invalidate_flatpak_memo();
-        self.dirty = true;
-        if self.should_fetch_results() {
-            self.is_loading = true;
-            self.trigger_search();
-        }
-        Ok(())
-    }
+    // Suspended-TTY mutating operations (`do_install`, `do_remove`,
+    // `do_refresh`, `do_upgrade`, `do_clean`) live in `super::ops`.
 }
 
 /// True when `path` (a `/proc/self/fd/N` link) is unusable: the link shows
@@ -3496,6 +2873,7 @@ mod tests {
             source: crate::cli::Source::Aur,
             by: crate::cli::AurBy::Name,
             limit: 10,
+            sort: crate::cli::SortOrder::Relevance,
             json: false,
             regex: true,
             installed_only: true,
@@ -5011,9 +4389,13 @@ mod tests {
 
     #[test]
     fn sort_cycle_walks_the_full_ring() {
-        use super::SortCycle::{Arrival, NameAsc, RepoAsc, VersionDesc};
+        use super::SortCycle::{Arrival, NameAsc, RepoAsc, VersionDesc, VotesDesc};
         let mut app = App::new("".into());
         app.packages = sort_sample();
+        app.packages[0].votes = Some(12); // bash
+        app.packages[1].votes = Some(250); // alpha
+        app.packages[2].votes = None; // zeta
+        app.packages[3].votes = Some(50); // alpha-two
         app.focus = Focus::List;
         // Arrival = constructor order.
         assert_eq!(view_names(&app), ["bash", "alpha", "zeta", "alpha-two"]);
@@ -5029,10 +4411,26 @@ mod tests {
         frame(&mut app, KeyCode::Char('T'));
         assert_eq!(app.sort, VersionDesc);
         assert_eq!(view_names(&app), ["alpha-two", "zeta", "alpha", "bash"]);
+        // T → votes desc (250 > 50 > 12 > None).
+        frame(&mut app, KeyCode::Char('T'));
+        assert_eq!(app.sort, VotesDesc);
+        assert_eq!(view_names(&app), ["alpha", "alpha-two", "bash", "zeta"]);
         // T → arrival (the ring closes, byte-equal to the opening view).
         frame(&mut app, KeyCode::Char('T'));
         assert_eq!(app.sort, Arrival);
         assert_eq!(view_names(&app), ["bash", "alpha", "zeta", "alpha-two"]);
+    }
+
+    #[test]
+    fn new_with_config_initializes_sort_from_cli() {
+        use clap::Parser;
+        let cli = crate::cli::Cli::parse_from(["pakmap", "--sort", "votes"]);
+        let app = App::new_with_config(String::new(), &cli, &Config::default());
+        assert_eq!(app.sort, SortCycle::VotesDesc);
+
+        let cli_ver = crate::cli::Cli::parse_from(["pakmap", "--sort", "version"]);
+        let app_ver = App::new_with_config(String::new(), &cli_ver, &Config::default());
+        assert_eq!(app_ver.sort, SortCycle::VersionDesc);
     }
 
     #[test]

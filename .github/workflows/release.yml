@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     timeout-minutes: 55
+    env:
+      CARGO_INCREMENTAL: "0"
     steps:
       - name: Install toolchain
         run: |

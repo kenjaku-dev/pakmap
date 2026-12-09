@@ -34,58 +34,58 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Manifest {
-    pub entries: Vec<Entry>,
+pub(crate) struct Manifest {
+    pub(crate) entries: Vec<Entry>,
 }
 
 /// The managed store: `data` is XDG_DATA_HOME (or ~/.local/share).
 #[derive(Debug, Clone)]
-pub struct Store {
-    pub data: PathBuf,
-    pub root: PathBuf,
+pub(crate) struct Store {
+    pub(crate) data: PathBuf,
+    pub(crate) root: PathBuf,
 }
 
 /// A fully copied, hashed AppImage waiting to be renamed into the store.
-pub struct Staged {
+pub(crate) struct Staged {
     file: TempFile,
-    pub sha256: String,
+    pub(crate) sha256: String,
 }
 
 impl Staged {
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         self.file.path()
     }
 }
 
-pub fn appimage_rel(id: &str) -> String {
+pub(crate) fn appimage_rel(id: &str) -> String {
     format!("{id}.AppImage")
 }
 
-pub fn desktop_rel(id: &str) -> String {
+pub(crate) fn desktop_rel(id: &str) -> String {
     format!("applications/pakmap-{id}.desktop")
 }
 
-pub fn icon_rel(id: &str) -> String {
+pub(crate) fn icon_rel(id: &str) -> String {
     format!("icons/hicolor/256x256/apps/pakmap-{id}.png")
 }
 
 impl Store {
-    pub fn new(data: PathBuf) -> Self {
+    pub(crate) fn new(data: PathBuf) -> Self {
         let root = data.join("pakmap").join("appimages");
         Self { data, root }
     }
 
-    pub fn manifest_path(&self) -> PathBuf {
+    pub(crate) fn manifest_path(&self) -> PathBuf {
         self.root.join("appimages.json")
     }
 
     /// Create/verify the private 0700 store directory.
-    pub fn ensure_root(&self) -> Result<(), String> {
+    pub(crate) fn ensure_root(&self) -> Result<(), String> {
         crate::safety::fs::create_private_dir(&self.root)
             .map_err(|e| format!("cannot prepare {}: {e}", self.root.display()))
     }
 
-    pub fn load(&self) -> Result<Manifest, String> {
+    pub(crate) fn load(&self) -> Result<Manifest, String> {
         let path = self.manifest_path();
         if !path.exists() {
             return Ok(Manifest::default());
@@ -103,14 +103,14 @@ impl Store {
         Ok(manifest)
     }
 
-    pub fn list(&self) -> Result<Vec<Entry>, String> {
+    pub(crate) fn list(&self) -> Result<Vec<Entry>, String> {
         Ok(self.load()?.entries)
     }
 
     /// Copy `source` into a private staging file while hashing it. The digest
     /// therefore describes exactly the bytes that will be installed, closing
     /// the old hash-then-copy race.
-    pub fn stage_copy(&self, source: &Path) -> Result<Staged, String> {
+    pub(crate) fn stage_copy(&self, source: &Path) -> Result<Staged, String> {
         self.ensure_root()?;
         // O_NONBLOCK makes a FIFO open immediately instead of blocking the
         // worker forever; the regular-file check below then rejects it.
@@ -138,14 +138,14 @@ impl Store {
     }
 
     /// Adopt a file the caller already wrote and hashed (the download path).
-    pub fn adopt(&self, file: TempFile, sha256: String) -> Staged {
+    pub(crate) fn adopt(&self, file: TempFile, sha256: String) -> Staged {
         Staged { file, sha256 }
     }
 
     /// Rename the staged binary into place, write the desktop entry/icon, and
     /// commit the manifest — all under the manifest lock. Any failure removes
     /// every file this call created.
-    pub fn commit(
+    pub(crate) fn commit(
         &self,
         entry: Entry,
         staged: Staged,
@@ -237,7 +237,7 @@ impl Store {
         }
     }
 
-    pub fn unregister(&self, id: &str) -> Result<Entry, String> {
+    pub(crate) fn unregister(&self, id: &str) -> Result<Entry, String> {
         if !valid_id(id) {
             return Err("unsafe identifier".to_string());
         }
@@ -370,7 +370,7 @@ fn valid_entry(entry: &Entry) -> bool {
 
 /// Reject absolute paths, parent traversal, backslashes and NUL — the only
 /// shapes a path from an untrusted manifest must never take.
-pub fn safe_rel(rel: &str) -> bool {
+pub(crate) fn safe_rel(rel: &str) -> bool {
     !rel.is_empty()
         && !rel.starts_with('/')
         && !rel.contains('\\')

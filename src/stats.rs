@@ -17,6 +17,12 @@ pub struct SysStats {
 /// Local-only stats (no network): explicit/deps split + orphans + cache sizes.
 /// Fast path for `--stats` and TUI header; AUR updates filled separately.
 pub fn gather_local_stats() -> SysStats {
+    gather_local_stats_with_config(&crate::config::Config::load())
+}
+
+/// Config-aware local stats: honors an explicit `--config` path (e.g. custom
+/// `[behavior] cache_dir`) and avoids reloading config from disk.
+pub fn gather_local_stats_with_config(cfg: &crate::config::Config) -> SysStats {
     let (explicit, dependencies) = count_reasons();
     let orphans = crate::orphans::list_orphans()
         .map(|v| v.len())
@@ -37,7 +43,7 @@ pub fn gather_local_stats() -> SysStats {
         updates_flatpak: 0,
         flatpak_installed: 0,
         cache_pacman_bytes: dir_size("/var/cache/pacman/pkg"),
-        cache_pakmap_bytes: cache_size(),
+        cache_pakmap_bytes: cache_size_with_config(cfg),
     }
 }
 
@@ -45,17 +51,7 @@ fn count_reasons() -> (usize, usize) {
     let Ok(cfg) = crate::search::repo::get_cached_config() else {
         return (0, 0);
     };
-    let db_path = if cfg.db_path.is_empty() {
-        "/var/lib/pacman".to_string()
-    } else {
-        cfg.db_path.clone()
-    };
-    let root_dir = if cfg.root_dir.is_empty() {
-        "/".to_string()
-    } else {
-        cfg.root_dir.clone()
-    };
-    let Ok(handle) = alpm::Alpm::new(root_dir.as_str(), db_path.as_str()) else {
+    let Ok(handle) = crate::search::repo::open_alpm(&cfg, false) else {
         return (0, 0);
     };
     let mut explicit = 0;
@@ -97,11 +93,9 @@ pub(crate) fn dir_size_recursive(path: &std::path::Path, depth: usize) -> u64 {
     total
 }
 
-fn cache_size() -> u64 {
-    let base = dirs::cache_dir()
-        .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
-        .join("pakmap");
-    dir_size(base.to_str().unwrap_or("/tmp/pakmap"))
+fn cache_size_with_config(cfg: &crate::config::Config) -> u64 {
+    let base = crate::diff::cache_base(cfg);
+    dir_size_recursive(&base, 0)
 }
 
 /// Human bytes: 1.2 MiB style, no float noise.
@@ -123,6 +117,15 @@ pub fn human_bytes(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_size_honors_custom_config_cache_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("pkg.bin"), vec![0u8; 4096]).unwrap();
+        let mut cfg = crate::config::Config::default();
+        cfg.behavior.cache_dir = Some(dir.path().to_string_lossy().into_owned());
+        assert_eq!(cache_size_with_config(&cfg), 4096);
+    }
 
     #[test]
     fn human_bytes_formats() {

@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// What we need from the archive: the desktop entry and the dir icon.
-pub struct Extracted {
-    pub desktop: String,
-    pub icon: Option<Vec<u8>>,
+pub(crate) struct Extracted {
+    pub(crate) desktop: String,
+    pub(crate) icon: Option<Vec<u8>>,
 }
 
 const DESKTOP_CAP: u64 = 64 * 1024;
@@ -29,7 +29,7 @@ struct Listed {
 
 /// Read and return only the metadata we need. The image path is canonicalized
 /// so a path beginning with `-` can never be parsed as an unsquashfs option.
-pub fn extract(appimage: &Path, fs_offset: u64) -> Result<Extracted, String> {
+pub(crate) fn extract(appimage: &Path, fs_offset: u64) -> Result<Extracted, String> {
     if !crate::process::has_tool("unsquashfs") {
         return Err("unsquashfs is required — install squashfs-tools".to_string());
     }

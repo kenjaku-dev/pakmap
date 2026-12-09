@@ -57,6 +57,8 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
     steps:
       - name: Trust workspace in container
         run: |
@@ -135,6 +137,8 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "0"
     steps:
       - name: Trust workspace in container
         run: |
@@ -142,8 +146,9 @@ jobs:
           pacman-key --populate archlinux
           pacman -Syu --noconfirm
           # chromium carries every shared lib playwright's downloaded browser
-          # needs (webkit2gtk drives cargo check/tauri, librsvg regenerates icons)
-          pacman -S --noconfirm --needed base-devel rust git pkgconf pacman nodejs npm webkit2gtk-4.1 librsvg chromium
+          # needs (webkit2gtk drives cargo check/tauri, librsvg regenerates icons,
+          # xvfb/dbus/ttf-dejavu drive the embedded-asset boot smoke below).
+          pacman -S --noconfirm --needed base-devel rust git pkgconf pacman nodejs npm webkit2gtk-4.1 librsvg chromium xorg-server-xvfb dbus ttf-dejavu
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory '*'
 
@@ -195,16 +200,12 @@ jobs:
       - name: IPC execution-context gate (gui crate)
         run: PAKMAP_SKIP_LIVE=1 cargo test --locked -p pakmap-gui --test command_context
 
-      - name: Check (gui links against webkit2gtk)
-        run: cargo check -p pakmap-gui --locked
-
       - name: Boot smoke (xvfb, embedded-asset debug build)
         run: |
           # The gate the browser-only e2e cannot cover: the packed webview app
           # boots, loads its embedded frontend, and issues IPC (exit 3 would
           # mean a "Connection refused" webview — the bug that shipped v0.8.0
           # before this existed).
-          pacman -S --noconfirm --needed xorg-server-xvfb dbus ttf-dejavu
           cargo build -p pakmap-gui --locked --features tauri/custom-protocol
           xvfb-run -a dbus-run-session -- env PAKMAP_GUI_SMOKE_MS=12000 ./target/debug/pakmap-gui
 

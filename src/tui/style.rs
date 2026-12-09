@@ -589,6 +589,9 @@ mod tests {
     #[test]
     fn ui_modules_delegate_all_styling_to_the_registry() {
         const APP: &str = include_str!("app.rs");
+        const LENS: &str = include_str!("lens.rs");
+        const OPS: &str = include_str!("ops.rs");
+        const OSC52: &str = include_str!("osc52.rs");
         const SETTINGS: &str = include_str!("settings.rs");
         const MOD: &str = include_str!("mod.rs");
         const KEYS: &str = include_str!("keys.rs");
@@ -600,6 +603,9 @@ mod tests {
         const UI_SETTINGS: &str = include_str!("ui/settings_overlay.rs");
         for (file, src) in [
             ("app.rs", APP),
+            ("lens.rs", LENS),
+            ("ops.rs", OPS),
+            ("osc52.rs", OSC52),
             ("settings.rs", SETTINGS),
             ("mod.rs", MOD),
             ("keys.rs", KEYS),

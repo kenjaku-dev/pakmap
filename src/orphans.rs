@@ -3,25 +3,12 @@ use crate::model::Package;
 /// Orphan = installed as dependency with nothing requiring it (`pacman -Qdt`).
 /// Enriches with required_by/optional_for/reason for the info pane.
 pub fn list_orphans() -> anyhow::Result<Vec<Package>> {
-    let cfg = crate::search::repo::get_cached_config().or_else(|_| {
-        pacmanconf::Config::new().map_err(|e| anyhow::anyhow!("pacmanconf failed: {e:?}"))
-    })?;
+    let cfg = crate::search::repo::pacman_config()?;
     list_orphans_with_config(&cfg)
 }
 
 pub fn list_orphans_with_config(cfg: &pacmanconf::Config) -> anyhow::Result<Vec<Package>> {
-    let db_path = if cfg.db_path.is_empty() {
-        "/var/lib/pacman".to_string()
-    } else {
-        cfg.db_path.clone()
-    };
-    let root_dir = if cfg.root_dir.is_empty() {
-        "/".to_string()
-    } else {
-        cfg.root_dir.clone()
-    };
-    let handle = alpm::Alpm::new(root_dir.as_str(), db_path.as_str())
-        .map_err(|e| anyhow::anyhow!("alpm init failed: {e:?}"))?;
+    let handle = crate::search::repo::open_alpm(cfg, false)?;
     let localdb = handle.localdb();
     let mut out = Vec::new();
     for pkg in localdb.pkgs().iter() {
@@ -107,17 +94,7 @@ pub fn list_orphans_fallback() -> anyhow::Result<Vec<Package>> {
 /// Dependency details for the info pane: depends/optdepends/required-by/optional-for/reason.
 pub fn package_details(name: &str) -> Option<Package> {
     let cfg = crate::search::repo::get_cached_config().ok()?;
-    let db_path = if cfg.db_path.is_empty() {
-        "/var/lib/pacman".to_string()
-    } else {
-        cfg.db_path.clone()
-    };
-    let root_dir = if cfg.root_dir.is_empty() {
-        "/".to_string()
-    } else {
-        cfg.root_dir.clone()
-    };
-    let handle = alpm::Alpm::new(root_dir.as_str(), db_path.as_str()).ok()?;
+    let handle = crate::search::repo::open_alpm(&cfg, false).ok()?;
     let localdb = handle.localdb();
     let pkg = localdb.pkg(name.trim()).ok()?;
     let required: Vec<String> = pkg.required_by().iter().map(|s| s.to_string()).collect();

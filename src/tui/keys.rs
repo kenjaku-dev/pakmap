@@ -1615,7 +1615,7 @@ static HELP_SECTIONS: &[&[&str]] = &[
         "            with CJK names; the list never reorders",
     ],
     &[
-        "Sort      : T cycles arrival → name → repo → version desc",
+        "Sort      : T cycles arrival → name → repo → version → votes",
         "            (idle only — while loading it waits: no sort",
         "            flashes into a half-generated list)",
     ],
@@ -1901,7 +1901,7 @@ mod tests {
                 "Filter    : F narrows the visible results (list focus) — type",
                 "            live, Enter arms it sticky, Esc/F clears, works",
                 "            with CJK names; the list never reorders",
-                "Sort      : T cycles arrival → name → repo → version desc",
+                "Sort      : T cycles arrival → name → repo → version → votes",
                 "            (idle only — while loading it waits: no sort",
                 "            flashes into a half-generated list)",
                 "Rows      : g/G walk to the top/bottom of the current view",

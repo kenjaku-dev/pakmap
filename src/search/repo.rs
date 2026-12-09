@@ -18,6 +18,36 @@ pub fn get_cached_config() -> anyhow::Result<Config> {
     Ok(cfg)
 }
 
+/// Shared pacman.conf loader (cached once per process).
+pub(crate) fn pacman_config() -> anyhow::Result<Config> {
+    get_cached_config()
+}
+
+/// Single deep helper for opening libalpm across search, updates, orphans, and stats.
+/// Zero redundant String clones; optionally registers configured syncdbs.
+pub(crate) fn open_alpm(config: &Config, register_sync: bool) -> anyhow::Result<Alpm> {
+    let db_path = if config.db_path.is_empty() {
+        "/var/lib/pacman"
+    } else {
+        config.db_path.as_str()
+    };
+    let root_dir = if config.root_dir.is_empty() {
+        "/"
+    } else {
+        config.root_dir.as_str()
+    };
+    let handle = Alpm::new(root_dir, db_path)
+        .map_err(|e| anyhow::anyhow!("alpm init failed: {e:?} (db_path={db_path})"))?;
+    if register_sync {
+        for repo in &config.repos {
+            if let Err(e) = handle.register_syncdb(repo.name.as_str(), SigLevel::USE_DEFAULT) {
+                tracing::warn!(repo=%repo.name, err=?e, "failed to register syncdb, skipping");
+            }
+        }
+    }
+    Ok(handle)
+}
+
 /// Case-insensitive substring check without allocating in the common case.
 /// Package names/descs are overwhelmingly ASCII, so a direct `contains`
 /// against the already-lowercased needle usually hits; only fall back to a
@@ -40,27 +70,13 @@ pub fn search_repo_with_config(
     use_regex: bool,
     installed_only: bool,
 ) -> anyhow::Result<Vec<Package>> {
-    let db_path = if config.db_path.is_empty() {
-        "/var/lib/pacman".to_string()
-    } else {
-        config.db_path.clone()
-    };
-    let root_dir = if config.root_dir.is_empty() {
-        "/".to_string()
-    } else {
-        config.root_dir.clone()
-    };
+    tracing::debug!(
+        db_path=%if config.db_path.is_empty() { "/var/lib/pacman" } else { config.db_path.as_str() },
+        repos=?config.repos.iter().map(|r| &r.name).collect::<Vec<_>>(),
+        "init alpm (cached)"
+    );
 
-    tracing::debug!(db_path=%db_path, root_dir=%root_dir, repos=?config.repos.iter().map(|r| &r.name).collect::<Vec<_>>(), "init alpm (cached)");
-
-    let handle = Alpm::new(root_dir.as_str(), db_path.as_str())
-        .map_err(|e| anyhow::anyhow!("alpm init failed: {e:?} (db_path={db_path})"))?;
-
-    for repo in &config.repos {
-        if let Err(e) = handle.register_syncdb(repo.name.as_str(), SigLevel::USE_DEFAULT) {
-            tracing::warn!(repo=%repo.name, err=?e, "failed to register syncdb, skipping");
-        }
-    }
+    let handle = open_alpm(config, true)?;
 
     let syncdbs = handle.syncdbs();
     if syncdbs.is_empty() {
@@ -195,9 +211,7 @@ pub fn search_repo(
     use_regex: bool,
     installed_only: bool,
 ) -> anyhow::Result<Vec<Package>> {
-    // Use cached config for performance — falls back to fresh parse if cache miss
-    let config = get_cached_config()
-        .or_else(|_| Config::new().map_err(|e| anyhow::anyhow!("pacmanconf failed: {e:?}")))?;
+    let config = pacman_config()?;
     search_repo_with_config(&config, query, limit, use_regex, installed_only)
 }
 
@@ -206,8 +220,7 @@ pub fn search_repo(
 /// Fast path: single ALPM handle, no syncdb registration, no per-pkg lowercase clones
 /// when name already matches.
 pub fn search_local(query: &str, limit: usize, use_regex: bool) -> anyhow::Result<Vec<Package>> {
-    let config = get_cached_config()
-        .or_else(|_| Config::new().map_err(|e| anyhow::anyhow!("pacmanconf failed: {e:?}")))?;
+    let config = pacman_config()?;
     search_local_with_config(&config, query, limit, use_regex)
 }
 
@@ -217,18 +230,7 @@ pub fn search_local_with_config(
     limit: usize,
     use_regex: bool,
 ) -> anyhow::Result<Vec<Package>> {
-    let db_path = if config.db_path.is_empty() {
-        "/var/lib/pacman".to_string()
-    } else {
-        config.db_path.clone()
-    };
-    let root_dir = if config.root_dir.is_empty() {
-        "/".to_string()
-    } else {
-        config.root_dir.clone()
-    };
-    let handle = Alpm::new(root_dir.as_str(), db_path.as_str())
-        .map_err(|e| anyhow::anyhow!("alpm init failed: {e:?}"))?;
+    let handle = open_alpm(config, false)?;
     let localdb = handle.localdb();
 
     let q = query.trim();

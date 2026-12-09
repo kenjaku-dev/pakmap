@@ -4,6 +4,7 @@
 //! `unsquashfs` at the offset parsed from the ELF header, and every file we
 //! write is tracked in a manifest so `remove` deletes only our own files.
 
+#[cfg(feature = "cli")]
 pub mod command;
 mod desktop;
 mod download;

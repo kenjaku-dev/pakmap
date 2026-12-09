@@ -1,5 +1,8 @@
 pub mod app;
 pub mod keys;
+mod lens;
+mod ops;
+mod osc52;
 pub mod settings;
 pub mod style;
 pub mod ui;

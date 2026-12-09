@@ -1,7 +1,38 @@
 use colored::Colorize;
 
 use crate::cli::Source;
-use crate::model::Package;
+use crate::model::{Package, SortOrder, sort_packages};
+
+/// Combine the enabled sources into a single list. When `sort != Relevance`,
+/// sorts globally across all enabled sources (so e.g. `--sort votes` surfaces
+/// high-vote AUR rows ahead of repo rows with `votes: None`), and reverses the
+/// combined order when `bottom_up` is true.
+pub fn collect_sorted_packages(
+    repo_packages: &[Package],
+    aur_packages: &[Package],
+    flatpak_packages: &[Package],
+    source: Source,
+    sort: SortOrder,
+    bottom_up: bool,
+) -> Vec<Package> {
+    let mut all = Vec::new();
+    if matches!(source, Source::Repo | Source::All) {
+        all.extend_from_slice(repo_packages);
+    }
+    if matches!(source, Source::Aur | Source::All) {
+        all.extend_from_slice(aur_packages);
+    }
+    if matches!(source, Source::Flatpak | Source::All) {
+        all.extend_from_slice(flatpak_packages);
+    }
+    if sort != SortOrder::Relevance {
+        sort_packages(&mut all, sort);
+        if bottom_up {
+            all.reverse();
+        }
+    }
+    all
+}
 
 pub fn print_packages(
     repo_packages: &[Package],
@@ -12,23 +43,78 @@ pub fn print_packages(
     json: bool,
     no_color: bool,
 ) -> anyhow::Result<()> {
+    print_packages_sorted(
+        repo_packages,
+        aur_packages,
+        flatpak_packages,
+        source,
+        SortOrder::Relevance,
+        bottom_up,
+        json,
+        no_color,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn print_packages_sorted(
+    repo_packages: &[Package],
+    aur_packages: &[Package],
+    flatpak_packages: &[Package],
+    source: Source,
+    sort: SortOrder,
+    bottom_up: bool,
+    json: bool,
+    no_color: bool,
+) -> anyhow::Result<()> {
     if json {
-        let mut all = Vec::new();
-        if matches!(source, Source::Repo | Source::All) {
-            all.extend_from_slice(repo_packages);
-        }
-        if matches!(source, Source::Aur | Source::All) {
-            all.extend_from_slice(aur_packages);
-        }
-        if matches!(source, Source::Flatpak | Source::All) {
-            all.extend_from_slice(flatpak_packages);
-        }
+        let all = collect_sorted_packages(
+            repo_packages,
+            aur_packages,
+            flatpak_packages,
+            source,
+            sort,
+            bottom_up,
+        );
         println!("{}", serde_json::to_string_pretty(&all)?);
         return Ok(());
     }
 
     if no_color {
         colored::control::set_override(false);
+    }
+
+    if sort != SortOrder::Relevance {
+        let all = collect_sorted_packages(
+            repo_packages,
+            aur_packages,
+            flatpak_packages,
+            source,
+            sort,
+            bottom_up,
+        );
+        if all.is_empty() {
+            eprintln!("{}", "No packages found.".yellow());
+            return Ok(());
+        }
+        for pkg in &all {
+            let kind = if pkg.repo == "aur" {
+                "aur"
+            } else if pkg.repo == "flatpak" {
+                "flatpak"
+            } else {
+                "repo"
+            };
+            print_package(pkg, kind);
+        }
+        eprintln!(
+            "\n{} {} (repo: {}, aur: {}, flatpak: {})",
+            "Found".dimmed(),
+            all.len().to_string().bold(),
+            repo_packages.len(),
+            aur_packages.len(),
+            flatpak_packages.len()
+        );
+        return Ok(());
     }
 
     // Order handling
@@ -413,4 +499,57 @@ pub fn print_clean(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collect_sorted_packages_sorts_globally_across_all_sources() {
+        let repo = vec![Package::minimal(
+            "zlib".into(),
+            "1.3-1".into(),
+            "core".into(),
+        )];
+        let mut aur_hi = Package::minimal("abseil".into(), "2.0-1".into(), "aur".into());
+        aur_hi.votes = Some(500);
+        aur_hi.popularity = Some(12.5);
+        let flatpak = vec![Package::minimal(
+            "org.mozilla.firefox".into(),
+            "130.0".into(),
+            "flatpak".into(),
+        )];
+        let aur = vec![aur_hi];
+
+        // Votes: AUR (500) must precede repo (None) and flatpak (None).
+        let by_votes =
+            collect_sorted_packages(&repo, &aur, &flatpak, Source::All, SortOrder::Votes, false);
+        let names: Vec<&str> = by_votes.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["abseil", "org.mozilla.firefox", "zlib"]);
+
+        // Name: AUR abseil precedes flatpak and core/zlib globally.
+        let by_name =
+            collect_sorted_packages(&repo, &aur, &flatpak, Source::All, SortOrder::Name, false);
+        let names: Vec<&str> = by_name.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["abseil", "org.mozilla.firefox", "zlib"]);
+
+        // Version: flatpak 130.0 > aur 2.0-1 > core 1.3-1 globally.
+        let by_ver = collect_sorted_packages(
+            &repo,
+            &aur,
+            &flatpak,
+            Source::All,
+            SortOrder::Version,
+            false,
+        );
+        let names: Vec<&str> = by_ver.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["org.mozilla.firefox", "abseil", "zlib"]);
+
+        // bottom_up reverses the globally sorted order so best match sits at bottom.
+        let by_votes_rev =
+            collect_sorted_packages(&repo, &aur, &flatpak, Source::All, SortOrder::Votes, true);
+        let names: Vec<&str> = by_votes_rev.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["zlib", "org.mozilla.firefox", "abseil"]);
+    }
 }

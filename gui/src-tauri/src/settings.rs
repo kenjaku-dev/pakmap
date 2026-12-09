@@ -33,80 +33,80 @@ use crate::GuiError;
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Clone))]
-pub struct SettingsSurfaces {
-    pub cli: bool,
-    pub tui: bool,
-    pub gui: bool,
+pub(crate) struct SettingsSurfaces {
+    pub(crate) cli: bool,
+    pub(crate) tui: bool,
+    pub(crate) gui: bool,
 }
 
 /// Origin of the effective value, as label + optional file path (the GUI
 /// chip renders the label; the path feeds the deep explanation).
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Clone))]
-pub struct SettingsOrigin {
+pub(crate) struct SettingsOrigin {
     /// `default` | `user` | `project` | `env` | `cli` | `device`
-    pub label: &'static str,
-    pub path: Option<String>,
+    pub(crate) label: &'static str,
+    pub(crate) path: Option<String>,
 }
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Clone))]
-pub struct SettingsEnvRow {
-    pub name: &'static str,
-    pub desc: &'static str,
+pub(crate) struct SettingsEnvRow {
+    pub(crate) name: &'static str,
+    pub(crate) desc: &'static str,
 }
 
 /// One allowed value of an `enum` row — rendered from the engine's `EnumVal`
 /// (that type carries no serde derive on purpose, so the wire gets its own).
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Clone))]
-pub struct SettingsEnumOption {
-    pub name: &'static str,
-    pub desc: &'static str,
+pub(crate) struct SettingsEnumOption {
+    pub(crate) name: &'static str,
+    pub(crate) desc: &'static str,
 }
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Clone))]
-pub struct SettingsEntry {
-    pub key: &'static str,
+pub(crate) struct SettingsEntry {
+    pub(crate) key: &'static str,
     /// Effective value, kind-rendered string (`None` options render "").
-    pub value: String,
-    pub default: &'static str,
+    pub(crate) value: String,
+    pub(crate) default: &'static str,
     /// `bool` | `u16` | `u32` | `u64` | `usize` | `enum` | `style` |
     /// `text` | `opt-text` | `pair`
-    pub kind: &'static str,
+    pub(crate) kind: &'static str,
     /// Allowed values for `kind = "enum"` (empty otherwise).
-    pub options: Vec<SettingsEnumOption>,
-    pub group: &'static str,
+    pub(crate) options: Vec<SettingsEnumOption>,
+    pub(crate) group: &'static str,
     /// `""` | `caution` | `danger`
-    pub danger: &'static str,
-    pub surfaces: SettingsSurfaces,
+    pub(crate) danger: &'static str,
+    pub(crate) surfaces: SettingsSurfaces,
     /// `immediate` | `next-launch` | `live-preview`
-    pub apply: &'static str,
-    pub desc: &'static str,
-    pub origin: SettingsOrigin,
+    pub(crate) apply: &'static str,
+    pub(crate) desc: &'static str,
+    pub(crate) origin: SettingsOrigin,
     /// file-layer warning targeting exactly this key (unknown/invalid),
     /// fail-open: the row stays visible and editable regardless.
-    pub warning: Option<String>,
+    pub(crate) warning: Option<String>,
     /// false = the effective value fails its own kind's validation (the
     /// row's inline repair message replaces the control with a reset hint).
-    pub valid: bool,
+    pub(crate) valid: bool,
     /// inclusive engine clamp `(min, max)` for numeric kinds (plan §3
     /// badges) — `Some` only where `validate::numeric_clamp` documents one.
-    pub clamp: Option<(u64, u64)>,
+    pub(crate) clamp: Option<(u64, u64)>,
 }
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Clone))]
-pub struct EffectiveConfig {
-    pub app_version: &'static str,
-    pub entries: Vec<SettingsEntry>,
-    pub env_rows: Vec<SettingsEnvRow>,
+pub(crate) struct EffectiveConfig {
+    pub(crate) app_version: &'static str,
+    pub(crate) entries: Vec<SettingsEntry>,
+    pub(crate) env_rows: Vec<SettingsEnvRow>,
     /// engine warnings (unknown keys, [behavior] strips, invalid config …).
-    pub warnings: Vec<String>,
-    pub user_path: Option<String>,
-    pub project_path: Option<String>,
-    pub project_trusted: bool,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) user_path: Option<String>,
+    pub(crate) project_path: Option<String>,
+    pub(crate) project_trusted: bool,
 }
 
 // ---------------------------------------------------------------------------

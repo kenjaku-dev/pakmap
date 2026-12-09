@@ -38,6 +38,10 @@ pub struct Cli {
     #[arg(short, long, default_value_t = 50)]
     pub limit: usize,
 
+    /// Sort search results (relevance, name, votes, popularity, version)
+    #[arg(long, value_enum, default_value_t = SortOrder::Relevance)]
+    pub sort: SortOrder,
+
     /// Show results as JSON
     #[arg(long)]
     pub json: bool,
@@ -273,36 +277,4 @@ pub enum ConfigCmd {
     Docs,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
-pub enum Source {
-    Aur,
-    Repo,
-    Flatpak,
-    All,
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
-pub enum AurBy {
-    Name,
-    #[value(name = "name-desc")]
-    NameDesc,
-    Maintainer,
-    Depends,
-    Makedepends,
-    Optdepends,
-    Checkdepends,
-}
-
-impl AurBy {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            AurBy::Name => "name",
-            AurBy::NameDesc => "name-desc",
-            AurBy::Maintainer => "maintainer",
-            AurBy::Depends => "depends",
-            AurBy::Makedepends => "makedepends",
-            AurBy::Optdepends => "optdepends",
-            AurBy::Checkdepends => "checkdepends",
-        }
-    }
-}
+pub use crate::model::{AurBy, SortOrder, Source};

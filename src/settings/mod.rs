@@ -3,6 +3,7 @@
 //! scanner, validation and comment-preserving atomic writes (§1.6).
 
 pub mod catalog;
+#[cfg(feature = "cli")]
 pub mod command;
 pub mod origin;
 pub mod scanner;

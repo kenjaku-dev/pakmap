@@ -14,7 +14,8 @@ fn completions_bash() {
         .assert()
         .success()
         .stdout(predicate::str::contains("_pakmap"))
-        .stdout(predicate::str::contains("--no-tui"));
+        .stdout(predicate::str::contains("--no-tui"))
+        .stdout(predicate::str::contains("--sort"));
 }
 
 #[test]
@@ -46,7 +47,8 @@ fn man_page_renders() {
         .success()
         .stdout(predicate::str::contains(".TH pakmap 1"))
         // roff escapes hyphens: the synopsis lists `[\fB\-\-tui\fR]`
-        .stdout(predicate::str::contains(r"\-\-tui"));
+        .stdout(predicate::str::contains(r"\-\-tui"))
+        .stdout(predicate::str::contains(r"\-\-sort"));
 }
 
 #[test]

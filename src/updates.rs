@@ -13,28 +13,12 @@ pub struct PkgUpdate {
 /// Repo updates via libalpm: localdb vs syncdbs with `alpm::vercmp`.
 /// Graceful: missing syncdbs (never `Sy`) yields empty, never an error.
 pub fn check_repo_updates() -> anyhow::Result<Vec<PkgUpdate>> {
-    let cfg = crate::search::repo::get_cached_config().or_else(|_| {
-        pacmanconf::Config::new().map_err(|e| anyhow::anyhow!("pacmanconf failed: {e:?}"))
-    })?;
+    let cfg = crate::search::repo::pacman_config()?;
     check_repo_updates_with_config(&cfg)
 }
 
 pub fn check_repo_updates_with_config(cfg: &pacmanconf::Config) -> anyhow::Result<Vec<PkgUpdate>> {
-    let db_path = if cfg.db_path.is_empty() {
-        "/var/lib/pacman".to_string()
-    } else {
-        cfg.db_path.clone()
-    };
-    let root_dir = if cfg.root_dir.is_empty() {
-        "/".to_string()
-    } else {
-        cfg.root_dir.clone()
-    };
-    let handle = alpm::Alpm::new(root_dir.as_str(), db_path.as_str())
-        .map_err(|e| anyhow::anyhow!("alpm init failed: {e:?}"))?;
-    for repo in &cfg.repos {
-        let _ = handle.register_syncdb(repo.name.as_str(), alpm::SigLevel::USE_DEFAULT);
-    }
+    let handle = crate::search::repo::open_alpm(cfg, true)?;
     let syncdbs = handle.syncdbs();
     if syncdbs.is_empty() {
         return Ok(vec![]);
@@ -43,18 +27,18 @@ pub fn check_repo_updates_with_config(cfg: &pacmanconf::Config) -> anyhow::Resul
     let mut out = Vec::new();
     for pkg in localdb.pkgs().iter() {
         let name = pkg.name();
-        let local_ver = pkg.version().to_string();
+        let local_ver = pkg.version().as_str();
         // First syncdb hit wins (repo order = pacman priority).
         for db in syncdbs.iter() {
             let Ok(sync_pkg) = db.pkg(name) else {
                 continue;
             };
-            let sync_ver = sync_pkg.version().to_string();
-            if alpm::vercmp(sync_ver.clone(), local_ver.clone()) == std::cmp::Ordering::Greater {
+            let sync_ver = sync_pkg.version().as_str();
+            if alpm::vercmp(sync_ver, local_ver) == std::cmp::Ordering::Greater {
                 out.push(PkgUpdate {
                     name: name.to_string(),
-                    old_version: local_ver.clone(),
-                    new_version: sync_ver,
+                    old_version: local_ver.to_string(),
+                    new_version: sync_ver.to_string(),
                     repo: db.name().to_string(),
                     out_of_date: false,
                 });
@@ -64,6 +48,50 @@ pub fn check_repo_updates_with_config(cfg: &pacmanconf::Config) -> anyhow::Resul
     }
     out.sort_by(|a, b| a.repo.cmp(&b.repo).then(a.name.cmp(&b.name)));
     Ok(out)
+}
+
+/// Shared AUR RPC `/info` URL builder for a foreign-package chunk.
+fn aur_info_url(rpc: &str, chunk: &[(String, String)]) -> String {
+    let mut url = format!("{rpc}/info?");
+    for (i, (name, _)) in chunk.iter().enumerate() {
+        if i > 0 {
+            url.push('&');
+        }
+        url.push_str("arg[]=");
+        url.push_str(&url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>());
+    }
+    url
+}
+
+/// Shared AUR `/info` JSON payload parser + version comparison.
+fn parse_aur_info_updates(chunk: &[(String, String)], v: &serde_json::Value) -> Vec<PkgUpdate> {
+    let mut versions = std::collections::HashMap::new();
+    let mut out_of_date = std::collections::HashMap::new();
+    if let Some(arr) = v.get("results").and_then(|r| r.as_array()) {
+        for item in arr {
+            if let Some(name) = item.get("Name").and_then(|n| n.as_str()) {
+                if let Some(ver) = item.get("Version").and_then(|x| x.as_str()) {
+                    versions.insert(name, ver);
+                }
+                out_of_date.insert(name, item.get("OutOfDate").and_then(|x| x.as_i64()));
+            }
+        }
+    }
+    let mut updates = Vec::new();
+    for (name, local_ver) in chunk {
+        if let Some(&remote) = versions.get(name.as_str())
+            && alpm::vercmp(remote, local_ver.as_str()) == std::cmp::Ordering::Greater
+        {
+            updates.push(PkgUpdate {
+                name: name.clone(),
+                old_version: local_ver.clone(),
+                new_version: remote.to_string(),
+                repo: "aur".to_string(),
+                out_of_date: out_of_date.get(name.as_str()).copied().flatten().is_some(),
+            });
+        }
+    }
+    updates
 }
 
 /// AUR updates: foreign pkgs (installed, not in any syncdb) vs RPC `/info`.
@@ -79,23 +107,8 @@ pub async fn check_aur_updates(
     }
     let mut out = Vec::new();
     for chunk in foreign.chunks(50) {
-        match fetch_aur_info(client, cfg, chunk).await {
-            Ok(infos) => {
-                for (name, local_ver) in &infos.requested {
-                    if let Some(remote) = infos.versions.get(name)
-                        && alpm::vercmp(remote.clone(), local_ver.clone())
-                            == std::cmp::Ordering::Greater
-                    {
-                        out.push(PkgUpdate {
-                            name: name.clone(),
-                            old_version: local_ver.clone(),
-                            new_version: remote.clone(),
-                            repo: "aur".to_string(),
-                            out_of_date: infos.out_of_date.get(name).copied().flatten().is_some(),
-                        });
-                    }
-                }
-            }
+        match fetch_aur_info_updates(client, cfg, chunk).await {
+            Ok(batch) => out.extend(batch),
             Err(e) => {
                 tracing::warn!(err=?e, "AUR update check failed, continuing repo-only");
                 break;
@@ -106,26 +119,12 @@ pub async fn check_aur_updates(
     out
 }
 
-struct AurInfoBatch {
-    requested: Vec<(String, String)>,
-    versions: std::collections::HashMap<String, String>,
-    out_of_date: std::collections::HashMap<String, Option<i64>>,
-}
-
-async fn fetch_aur_info(
+async fn fetch_aur_info_updates(
     client: &reqwest::Client,
     cfg: &crate::config::Config,
     chunk: &[(String, String)],
-) -> anyhow::Result<AurInfoBatch> {
-    let rpc = cfg.aur_rpc_url();
-    let mut url = format!("{}/info?", rpc);
-    for (i, (name, _)) in chunk.iter().enumerate() {
-        if i > 0 {
-            url.push('&');
-        }
-        url.push_str("arg[]=");
-        url.push_str(&url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>());
-    }
+) -> anyhow::Result<Vec<PkgUpdate>> {
+    let url = aur_info_url(&cfg.aur_rpc_url(), chunk);
     let resp = client
         .get(&url)
         .send()
@@ -140,58 +139,19 @@ async fn fetch_aur_info(
             .map_err(|e| anyhow::anyhow!("AUR info read failed: {e}"))?;
     let v: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("AUR info parse: {e}"))?;
-    let mut versions = std::collections::HashMap::new();
-    let mut out_of_date = std::collections::HashMap::new();
-    if let Some(arr) = v.get("results").and_then(|r| r.as_array()) {
-        for item in arr {
-            if let Some(name) = item.get("Name").and_then(|n| n.as_str()) {
-                if let Some(ver) = item.get("Version").and_then(|x| x.as_str()) {
-                    versions.insert(name.to_string(), ver.to_string());
-                }
-                let ood = item.get("OutOfDate").and_then(|x| x.as_i64());
-                out_of_date.insert(name.to_string(), ood);
-            }
-        }
-    }
-    Ok(AurInfoBatch {
-        requested: chunk.to_vec(),
-        versions,
-        out_of_date,
-    })
+    Ok(parse_aur_info_updates(chunk, &v))
 }
 
 /// Installed pkgs absent from every syncdb = AUR/foreign (name, version).
 fn foreign_packages() -> anyhow::Result<Vec<(String, String)>> {
-    let cfg = crate::search::repo::get_cached_config().or_else(|_| {
-        pacmanconf::Config::new().map_err(|e| anyhow::anyhow!("pacmanconf failed: {e:?}"))
-    })?;
-    let db_path = if cfg.db_path.is_empty() {
-        "/var/lib/pacman".to_string()
-    } else {
-        cfg.db_path.clone()
-    };
-    let root_dir = if cfg.root_dir.is_empty() {
-        "/".to_string()
-    } else {
-        cfg.root_dir.clone()
-    };
-    let handle = alpm::Alpm::new(root_dir.as_str(), db_path.as_str())
-        .map_err(|e| anyhow::anyhow!("alpm init failed: {e:?}"))?;
-    for repo in &cfg.repos {
-        let _ = handle.register_syncdb(repo.name.as_str(), alpm::SigLevel::USE_DEFAULT);
-    }
+    let cfg = crate::search::repo::pacman_config()?;
+    let handle = crate::search::repo::open_alpm(&cfg, true)?;
     let syncdbs = handle.syncdbs();
     let localdb = handle.localdb();
     let mut out = Vec::new();
     for pkg in localdb.pkgs().iter() {
         let name = pkg.name();
-        let mut in_sync = false;
-        for db in syncdbs.iter() {
-            if db.pkg(name).is_ok() {
-                in_sync = true;
-                break;
-            }
-        }
+        let in_sync = syncdbs.iter().any(|db| db.pkg(name).is_ok());
         if !in_sync {
             out.push((name.to_string(), pkg.version().to_string()));
         }
@@ -323,16 +283,7 @@ fn check_aur_updates_blocking_live(cfg: &crate::config::Config) -> AurUpdateRepo
     };
     let rpc = cfg.aur_rpc_url();
     for chunk in foreign.chunks(50) {
-        let mut url = format!("{rpc}/info?");
-        for (i, (name, _)) in chunk.iter().enumerate() {
-            if i > 0 {
-                url.push('&');
-            }
-            url.push_str("arg[]=");
-            url.push_str(
-                &url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>(),
-            );
-        }
+        let url = aur_info_url(&rpc, chunk);
         let resp = client.get(&url).send();
         let Ok(resp) = resp else {
             tracing::warn!("AUR update check offline, repo-only");
@@ -353,34 +304,7 @@ fn check_aur_updates_blocking_live(cfg: &crate::config::Config) -> AurUpdateRepo
             report.aur_err = Some("AUR RPC returned a malformed payload".to_string());
             break;
         };
-        let mut versions = std::collections::HashMap::new();
-        let mut ood = std::collections::HashMap::new();
-        if let Some(arr) = v.get("results").and_then(|r| r.as_array()) {
-            for item in arr {
-                if let Some(name) = item.get("Name").and_then(|n| n.as_str()) {
-                    if let Some(ver) = item.get("Version").and_then(|x| x.as_str()) {
-                        versions.insert(name.to_string(), ver.to_string());
-                    }
-                    ood.insert(
-                        name.to_string(),
-                        item.get("OutOfDate").and_then(|x| x.as_i64()),
-                    );
-                }
-            }
-        }
-        for (name, local_ver) in chunk {
-            if let Some(remote) = versions.get(name)
-                && alpm::vercmp(remote.clone(), local_ver.clone()) == std::cmp::Ordering::Greater
-            {
-                report.updates.push(PkgUpdate {
-                    name: name.clone(),
-                    old_version: local_ver.clone(),
-                    new_version: remote.clone(),
-                    repo: "aur".to_string(),
-                    out_of_date: ood.get(name).copied().flatten().is_some(),
-                });
-            }
-        }
+        report.updates.extend(parse_aur_info_updates(chunk, &v));
     }
     report.updates.sort_by(|a, b| a.name.cmp(&b.name));
     report

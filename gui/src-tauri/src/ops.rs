@@ -35,7 +35,7 @@ use crate::GuiError;
 /// Tagged union wire shape: `{"kind": "install_repo", "args": {"name": ...}}`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", content = "args")]
-pub enum OpRequest {
+pub(crate) enum OpRequest {
     #[serde(rename = "install_repo")]
     InstallRepo { name: String },
     #[serde(rename = "install_flatpak")]
@@ -61,7 +61,7 @@ pub enum OpRequest {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum OpMessage {
+pub(crate) enum OpMessage {
     /// one journal line from the running operation
     Progress {
         op_id: u64,
@@ -79,13 +79,13 @@ pub enum OpMessage {
 
 /// Tracks op ids and per-op cancel flags. Runners read the flag only at
 /// phase boundaries, so cancel applies between phases only — by construction.
-pub struct OpsState {
+pub(crate) struct OpsState {
     next_id: AtomicU64,
     cancel_flags: Mutex<HashMap<u64, Arc<AtomicBool>>>,
 }
 
 impl OpsState {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             next_id: AtomicU64::new(0),
             cancel_flags: Mutex::new(HashMap::new()),
@@ -99,7 +99,7 @@ impl OpsState {
     }
 
     /// Flip the cancel flag. Returns false when the op is unknown/finished.
-    pub fn cancel(&self, op_id: u64) -> bool {
+    pub(crate) fn cancel(&self, op_id: u64) -> bool {
         match self.cancel_flags.lock() {
             Ok(map) => match map.get(&op_id) {
                 Some(flag) => {
@@ -348,7 +348,7 @@ fn invalidate_memos() {
 
 /// Classify a failed op from its stderr tail — mapped to actionable codes.
 /// Keep this list in sync with the failure matrix in docs/gui-architecture.md.
-pub fn classify_op_failure(exit_code: Option<i32>, stderr: &str) -> GuiError {
+pub(crate) fn classify_op_failure(exit_code: Option<i32>, stderr: &str) -> GuiError {
     let s = stderr.to_lowercase();
     let failure_from_tail = |code: &str, hint: Option<String>| GuiError {
         code: code.to_string(),
@@ -936,7 +936,7 @@ fn find_built_packages(dir: &std::path::Path) -> Vec<PathBuf> {
 /// Kick an operation off in the background; ownership of the channel passes to
 /// the runner thread. Returns the op id immediately; a terminal `Done` event
 /// is guaranteed exactly once per op.
-pub fn dispatch_op(req: OpRequest, channel: Channel<OpMessage>, state: &OpsState) -> u64 {
+pub(crate) fn dispatch_op(req: OpRequest, channel: Channel<OpMessage>, state: &OpsState) -> u64 {
     let op_id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     let cancel = Arc::new(AtomicBool::new(false));
     state.register(op_id, cancel.clone());
@@ -964,7 +964,7 @@ fn run_op_with_flag(req: OpRequest, cancel: &AtomicBool, channel: &Channel<OpMes
 }
 
 /// Remove the cancel-flag entry once the UI has consumed the terminal event.
-pub fn drop_op(state: &OpsState, op_id: u64) {
+pub(crate) fn drop_op(state: &OpsState, op_id: u64) {
     state.unregister(op_id);
 }
 

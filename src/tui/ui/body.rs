@@ -112,6 +112,7 @@ fn results_title(app: &App) -> String {
         crate::tui::app::SortCycle::NameAsc => format!("{base}· sort:name "),
         crate::tui::app::SortCycle::RepoAsc => format!("{base}· sort:repo "),
         crate::tui::app::SortCycle::VersionDesc => format!("{base}· sort:version "),
+        crate::tui::app::SortCycle::VotesDesc => format!("{base}· sort:votes "),
     }
 }
 
@@ -306,7 +307,7 @@ pub fn draw_results(f: &mut Frame, app: &App, area: Rect) {
     // compact. The framed block is drawn once; the list gets the inner rows
     // below the header so it stays a single, stateful widget.
     if app.config.tui.column_header && density == RowDensity::Wide {
-        let block = layout::framed(title.clone(), app.border_type).border_style(border);
+        let block = layout::framed(title, app.border_type).border_style(border);
         let inner = block.inner(list_area);
         f.render_widget(block, list_area);
         if inner.height > 0 {

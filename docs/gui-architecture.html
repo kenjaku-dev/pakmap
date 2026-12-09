@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>pakmap v0.13.0 — GUI Architecture &amp; IPC Contract</title>
+<title>pakmap v0.13.1 — GUI Architecture &amp; IPC Contract</title>
 <script>
 (function(){
   try {
@@ -17,7 +17,7 @@
 </script>
 <style>
   /* ==========================================================================
-     pakmap v0.13.0 Design Tokens — synced with gui/src/index.css
+     pakmap v0.13.1 Design Tokens — synced with gui/src/index.css
      Dark = brand default; Light = independently designed WCAG 2.1 AA palette
      ========================================================================== */
   :root, :root[data-theme="dark"] {
@@ -549,7 +549,7 @@
         <circle cx="16.4" cy="13.8" r="2.1" fill="#38bdf8"/>
       </svg>
       <span class="brand-title">pakmap GUI Architecture</span>
-      <span class="ver-pill">v0.13.0</span>
+      <span class="ver-pill">v0.13.1</span>
     </a>
 
     <nav class="nav-links" aria-label="Architecture sections">
@@ -597,13 +597,13 @@
       </div>
       <div class="kpi">
         <div class="kpi-label">GUI Binary Budget</div>
-        <div class="kpi-val c-green">10.38 MB</div>
-        <div class="kpi-sub"><span class="num">10,376,744 B</span> / <span class="num">10.5M</span> cap &middot; fat LTO &middot; <span class="num">97.6 KB</span> gzip JS</div>
+        <div class="kpi-val c-green">10.37 MB</div>
+        <div class="kpi-sub"><span class="num">10,365,608 B</span> / <span class="num">10.5M</span> cap &middot; fat LTO &middot; <span class="num">&minus;80</span> crates</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Automated Checks</div>
-        <div class="kpi-val c-violet">688</div>
-        <div class="kpi-sub">558 Rust &middot; 71 Vitest &middot; 59 Playwright E2E &middot; 13 axe AA</div>
+        <div class="kpi-val c-violet">697</div>
+        <div class="kpi-sub">567 Rust &middot; 71 Vitest &middot; 59 Playwright E2E &middot; 13 axe AA</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Cold-Start Gate</div>
@@ -1009,20 +1009,20 @@
 
     <div class="two-col" style="margin-bottom: 16px;">
       <div class="card panel">
-        <h3>Release Size &amp; Bundle Telemetry (v0.13.0)</h3>
+        <h3>Release Size &amp; Bundle Telemetry (v0.13.1)</h3>
         <div class="meter">
           <div class="meter-top">
             <strong>GUI Release Binary (<code>pakmap-gui</code>)</strong>
-            <span class="num c-green">10,376,744 B / 10,500,000 B</span>
+            <span class="num c-green">10,365,608 B / 10,500,000 B</span>
           </div>
-          <div class="meter-track"><div class="meter-fill" style="width:98.8%;background:var(--accent)"></div></div>
-          <div class="meter-meta">123,256 B headroom under CI gate (raised 10M &rarr; 10.5M in v0.10.0). Fat <code>lto = true</code> is load-bearing (thin LTO = 12.07 MB, +21%).</div>
+          <div class="meter-track"><div class="meter-fill" style="width:98.7%;background:var(--accent)"></div></div>
+          <div class="meter-meta">134,392 B headroom under CI gate (&minus;11,136 B vs v0.13.0 via <code>default-features = false</code> gating 80 CLI/TUI crates). Fat <code>lto = true</code> is load-bearing (thin LTO = 12.07 MB, +21%).</div>
         </div>
 
         <div class="meter">
           <div class="meter-top">
             <strong>CLI + TUI Release Binary (<code>pakmap</code>)</strong>
-            <span class="num c-sky">7,024,624 B (6.70 MB)</span>
+            <span class="num c-sky">7,038,536 B (6.71 MB)</span>
           </div>
           <div class="meter-track"><div class="meter-fill" style="width:66.9%;background:var(--sky)"></div></div>
           <div class="meter-meta"><code>opt-level = "z"</code>, <code>codegen-units = 1</code>, <code>strip = true</code>, vendored static <code>aws-lc-sys</code> (<code>AWS_LC_SYS_USE_SYSTEM=0</code>).</div>
@@ -1113,7 +1113,7 @@
     <div class="sec-head">
       <div>
         <div class="sec-num">05 &middot; Cross-Layer Verification</div>
-        <h2 id="h-testing">Testing Truth Table (v0.13.0)</h2>
+        <h2 id="h-testing">Testing Truth Table (v0.13.1)</h2>
       </div>
       <div class="sec-note">
         Every gate runs offline and deterministically in CI (<code>PAKMAP_SKIP_LIVE=1</code> + scripted <code>mockIpc.ts</code>).
@@ -1167,7 +1167,7 @@
   </section>
 
   <footer>
-    <span><strong>pakmap v0.13.0</strong> &middot; Visual architecture companion to <code>docs/gui-architecture.md</code></span>
+    <span><strong>pakmap v0.13.1</strong> &middot; Visual architecture companion to <code>docs/gui-architecture.md</code></span>
     <span>Self-contained single HTML &middot; Zero CDN dependencies &middot; Works offline</span>
   </footer>
 </main>
@@ -1746,7 +1746,7 @@ document.getElementById("exportSvgBtn").addEventListener("click", function () {
   var blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml;charset=utf-8" });
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "pakmap-v0.13.0-gui-architecture.svg";
+  a.download = "pakmap-v0.13.1-gui-architecture.svg";
   a.click();
   setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
 });

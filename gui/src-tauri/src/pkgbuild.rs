@@ -36,13 +36,13 @@ const DIFF_CAP_CHARS: usize = 8000;
 /// `source: "cache" | "fetched" | "none"` drives the frontend states:
 /// cached content / freshly fetched (green freshness dot) / needs a fetch.
 #[derive(Serialize, Clone)]
-pub struct PkgbuildResult {
-    pub name: String,
-    pub source: &'static str,
-    pub content: Option<String>,
-    pub truncated: bool,
-    pub diff: Option<String>,
-    pub fetch_ok: bool,
+pub(crate) struct PkgbuildResult {
+    pub(crate) name: String,
+    pub(crate) source: &'static str,
+    pub(crate) content: Option<String>,
+    pub(crate) truncated: bool,
+    pub(crate) diff: Option<String>,
+    pub(crate) fetch_ok: bool,
 }
 
 /// Read the clone's PKGBUILD under `cap` bytes via the shared bounded reader:
@@ -124,7 +124,7 @@ fn fetch_latest(dir: &std::path::Path, name: &str) -> bool {
 /// function doing I/O and possibly one bounded git subprocess — the command
 /// drives it through `spawn_blocking` so a runtime worker never sits on
 /// git/network waits.
-pub fn build_pkgbuild_result(
+pub(crate) fn build_pkgbuild_result(
     cfg: &pakmap::config::Config,
     raw_name: &str,
     want_fetch: bool,

@@ -41,7 +41,7 @@ Supported on **Arch and Artix**, MSRV **Rust 1.90**, `ratatui` TUI + `libalpm` F
 - **Updates:** staged `vercmp` + AUR `/info` + flatpak `remote-info` with `[OOD]` badges — upgrade one (`Enter`) or all (`U`, Arch-news guard); scripts use `pakmap --updates` / `--upgrade`
 - **Flatpak done right:** `--source flatpak` reads the **local appstream index directly** (~150 ms vs 3.4 s spawning `flatpak search`), bounded spawn as fail-open fallback; app-ID auto-detect on remove, `--clean` also drops unused runtimes
 - **System chores:** `--orphans`, `--stats`, `--refresh`, `--upgrade`, `--clean [--keep N] [--dry-run]` — everything also `--json`-capable; AUR clone dirs prune on clean when `behavior.clean_clones_days` is set, and every TUI launch repeats the prune when `behavior.clean_interval_secs` is also set (off by default, stamp-tracked in `$XDG_DATA_HOME/pakmap`)
-- **Search filters:** `--source aur|repo|flatpak|all`, `--by name|name-desc|maintainer`, `--limit N`, `--regex`, `--installed-only`, `--bottom-up`, `--no-color`
+- **Search filters & sorting:** `--source aur|repo|flatpak|all`, `--by name|name-desc|maintainer`, `--sort relevance|name|votes|popularity|version`, `--limit N`, `--regex`, `--installed-only` (supports empty-query listing with `--no-tui` / `--json`), `--bottom-up`, `--no-color`, `--config <PATH>` (strictly validated when passed explicitly)
 - **Config:** `~/.config/pakmap/config.toml` (or project-local `./pakmap.toml`) — colors, `theme.preset` (`default`/`high-contrast`), borders, layout, timeouts, no recompile; 79-editable settings editable from CLI, TUI modal (`S`), and the GUI (the Debug group adds `debug.log_level` + `debug.log_file` — a log file is how the TUI can log at all)
 - **Safety first:** AUR builds **never run as root** (`nix::geteuid`), PKGBUILD diff always shown, Arch-news intervention guard before upgrades, `--readonly` browse mode, `NO_COLOR` honored
 
@@ -129,7 +129,7 @@ sudo make install-gui                       # binary + .desktop + hicolor icons
 # or the AUR (once the pakmap-gui package lands — see "From the AUR" above):
 # git clone https://aur.archlinux.org/pakmap-gui.git && (cd pakmap-gui && makepkg -si)
 # or tarball (installs into /usr):
-tar xzf pakmap-gui-0.13.0-x86_64-linux.tar.gz  # from GitHub releases, run as root
+tar xzf pakmap-gui-0.13.1-x86_64-linux.tar.gz  # from GitHub releases, run as root
 ```
 
 Extra deps: `webkit2gtk-4.1`, `nodejs` + `pnpm` (build time), `polkit`; `flatpak` optional. Details: [docs/gui-architecture.md](docs/gui-architecture.md).
@@ -140,7 +140,8 @@ Extra deps: `webkit2gtk-4.1`, `nodejs` + `pnpm` (build time), `polkit`; `flatpak
 
 ```bash
 pakmap firefox --no-tui            # results across repo + AUR
-pakmap firefox --limit 10 --source aur
+pakmap firefox --limit 10 --source aur --sort votes
+pakmap --installed-only --no-tui --sort name
 pakmap "linux.*headers" --regex
 pakmap rust --json | jq '.[].name'
 pakmap --info firefox               # one package's details: installed? version, deps, votes, maintainer

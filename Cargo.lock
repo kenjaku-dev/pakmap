@@ -995,7 +995,6 @@ dependencies = [
  "crossterm_winapi",
  "derive_more",
  "document-features",
- "futures-core",
  "mio",
  "parking_lot",
  "rustix",
@@ -3233,7 +3232,7 @@ dependencies = [
 
 [[package]]
 name = "pakmap"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "alpm",
  "anyhow",
@@ -3270,7 +3269,7 @@ dependencies = [
 
 [[package]]
 name = "pakmap-gui"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "pakmap",
  "serde",

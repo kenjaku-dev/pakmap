@@ -208,7 +208,7 @@ fn build_row_item<'a>(
     let key_style = settings_key_style(pal, meta.danger);
     let value_text = match meta.kind {
         crate::settings::catalog::Kind::Bool => format!("[{}]", cur == "true"),
-        _ => cur.clone(),
+        _ => cur,
     };
     let value_style = if row.error.is_some() {
         pal.border_error
@@ -248,8 +248,11 @@ fn build_row_item<'a>(
 /// ignores NO_COLOR: the strip is what palette keys edit.
 fn preview_line(s: &SettingsModal) -> Vec<Span<'static>> {
     let t = crate::tui::style::ThemeStyles::colored(&s.draft.theme);
-    vec![
-        Span::styled("preview ", t.text_dim),
+    let mut spans = vec![Span::styled("preview ", t.text_dim)];
+    if s.draft.theme.preset.eq_ignore_ascii_case("high-contrast") {
+        spans.push(Span::styled("[high-contrast] ", t.popup_title));
+    }
+    spans.extend([
         Span::styled("core ", t.repo_core),
         Span::styled("extra ", t.repo_extra),
         Span::styled("multilib ", t.repo_multilib),
@@ -260,7 +263,8 @@ fn preview_line(s: &SettingsModal) -> Vec<Span<'static>> {
         Span::styled("dim ", t.text_dim),
         Span::styled("help ", t.help),
         Span::styled("popup ", t.popup_title),
-    ]
+    ]);
+    spans
 }
 
 /// Detail footer: line 1 = context (filter / editor / selected summary with
@@ -468,6 +472,26 @@ mod tests {
         assert_eq!(
             hash, 0x8b27_f019_0817_fc12,
             "the settings modal render changed during the ui.rs split"
+        );
+    }
+
+    #[test]
+    fn high_contrast_preset_preview_shows_badge_and_default_omits_it() {
+        let mut s = SettingsModal::new(crate::config::Config::default(), vec![], None);
+        let default_text: String = preview_line(&s)
+            .into_iter()
+            .map(|sp| sp.content.into_owned())
+            .collect();
+        assert!(!default_text.contains("[high-contrast]"));
+
+        s.draft.theme.preset = "high-contrast".into();
+        let hc_text: String = preview_line(&s)
+            .into_iter()
+            .map(|sp| sp.content.into_owned())
+            .collect();
+        assert!(
+            hc_text.contains("[high-contrast]"),
+            "expected live high-contrast badge in preview strip: {hc_text}"
         );
     }
 }

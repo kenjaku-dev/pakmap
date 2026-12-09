@@ -530,7 +530,7 @@ pub struct GuiStats {
 async fn get_stats(app: tauri::AppHandle) -> GuiStats {
     let handle = tauri::async_runtime::spawn_blocking(move || {
         let cfg = pakmap::config::Config::load();
-        let mut s = pakmap::stats::gather_local_stats();
+        let mut s = pakmap::stats::gather_local_stats_with_config(&cfg);
         // B6 (v0.9.1): the same report feeds the count and the "checked Xm ago"
         // timestamp — the chip states how stale the number may be (≤5-min memo).
         let aur_report = pakmap::updates::check_aur_updates_blocking_report(&cfg);
@@ -713,14 +713,13 @@ fn spawn_search(
         };
         let q2 = query.clone();
         let cfg2 = cfg.clone();
-        let aur_by_c = aur_by.clone();
         let aur_handle = if matches!(src, SourceKind::Repo | SourceKind::Flatpak) {
             None
         } else {
             Some(std::thread::spawn(move || {
                 let timer = pakmap::timing::start("gui-aur-search");
                 let out: Vec<Package> = pakmap::search::aur::search_aur_blocking_with_config(
-                    &q2, &aur_by_c, limit, use_regex, &cfg2,
+                    &q2, &aur_by, limit, use_regex, &cfg2,
                 )
                 .unwrap_or_default();
                 timer.finish(out.len());

@@ -980,6 +980,7 @@ fn tui_sort_ring_is_visible_in_the_results_title() {
         (SortCycle::NameAsc, "sort:name"),
         (SortCycle::RepoAsc, "sort:repo"),
         (SortCycle::VersionDesc, "sort:version"),
+        (SortCycle::VotesDesc, "sort:votes"),
     ] {
         app.sort = sort;
         assert!(render(&app, 80, 24).contains(tag), "{sort:?} visible");

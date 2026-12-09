@@ -8,6 +8,7 @@
 pub const PAKMAP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod appimage;
+#[cfg(feature = "cli")]
 pub mod cli;
 pub mod config;
 pub mod confirm;
@@ -19,6 +20,7 @@ pub mod logging;
 pub mod model;
 pub mod news;
 pub mod orphans;
+#[cfg(feature = "cli")]
 pub mod output;
 pub mod process;
 pub mod safety;
@@ -27,6 +29,7 @@ pub mod settings;
 pub mod sources;
 pub mod stats;
 pub mod timing;
+#[cfg(feature = "tui")]
 pub mod tui;
 pub mod updates;
 

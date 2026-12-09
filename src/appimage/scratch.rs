@@ -10,7 +10,7 @@ use std::io::Write as _;
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
-pub struct TempFile {
+pub(crate) struct TempFile {
     path: PathBuf,
     file: File,
     armed: bool,
@@ -18,7 +18,7 @@ pub struct TempFile {
 
 impl TempFile {
     /// Create a new 0600 file directly in `dir` (which must already exist).
-    pub fn create_in(dir: &Path, prefix: &str) -> Result<Self, String> {
+    pub(crate) fn create_in(dir: &Path, prefix: &str) -> Result<Self, String> {
         for _ in 0..16 {
             let path = dir.join(format!(".{prefix}-{}", random_hex()?));
             match OpenOptions::new()
@@ -47,22 +47,22 @@ impl TempFile {
         Err("could not create a unique staging file".to_string())
     }
 
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 
-    pub fn file_mut(&mut self) -> &mut File {
+    pub(crate) fn file_mut(&mut self) -> &mut File {
         &mut self.file
     }
 
-    pub fn flush(&mut self) -> Result<(), String> {
+    pub(crate) fn flush(&mut self) -> Result<(), String> {
         self.file.flush().map_err(|e| e.to_string())
     }
 
     /// Atomically move the file to `dest`. The destination's final component
     /// is replaced (never followed), so a planted symlink is removed rather
     /// than written through.
-    pub fn persist(mut self, dest: &Path) -> Result<(), String> {
+    pub(crate) fn persist(mut self, dest: &Path) -> Result<(), String> {
         std::fs::rename(&self.path, dest)
             .map_err(|e| format!("cannot move staging file to {}: {e}", dest.display()))?;
         self.armed = false;

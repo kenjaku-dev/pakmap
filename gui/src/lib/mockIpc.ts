@@ -35,7 +35,7 @@ const FAST = import.meta.env.VITE_PAKMAP_MOCK_FAST === "1";
 const STEP = FAST ? 25 : 300;
 
 const SUMMARY: ConfigSummary = {
-  app_version: "0.13.0",
+  app_version: "0.13.1",
   limit: 50,
   source: "all",
   timeout_secs: 30,

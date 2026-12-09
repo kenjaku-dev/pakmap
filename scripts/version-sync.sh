@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Version single-source check/fix. Four files claim a version; only Cargo.toml
+# Version single-source check/fix. Multiple files claim a version; only Cargo.toml
 # is real. The stale-PKGBUILD cost is well known in this repo's history, so
 # the publish guard (scripts/aur-publish-guard.sh) runs this check first.
 #
 #   Cargo.toml [package] version        <- single source
 #     gui/src-tauri/Cargo.toml          version = "..."
+#     gui/src/lib/mockIpc.ts            app_version: "..."
 #     install.sh                        PAKMAP_VERSION="..."
 #     pakmap-landing/src/lib/version.ts export const PAKMAP_VERSION = "...";
 #     packaging/aur/*/PKGBUILD          pkgver=...
@@ -51,6 +52,10 @@ landing_of() { # auto-generated landing version constant
   sed -n 's/^export const PAKMAP_VERSION = "\(.*\)";$/\1/p' \
     "$ROOT/pakmap-landing/src/lib/version.ts"
 }
+mock_ipc_of() { # GUI mock gateway app_version constant
+  sed -n 's/^[[:space:]]*app_version: "\(.*\)",$/\1/p' \
+    "$ROOT/gui/src/lib/mockIpc.ts" | head -n 1
+}
 pkgbuild_of() { # pkgver of one PKGBUILD (unquoted template form)
   sed -n 's/^pkgver=\(.*\)$/\1/p' "$1" | head -n 1
 }
@@ -85,6 +90,27 @@ if [[ -f "$ROOT/gui/src-tauri/Cargo.toml" ]]; then
     fi
   else
     echo "gui/src-tauri/Cargo.toml: [package] version line not found" >&2
+    fail=1
+  fi
+fi
+
+# gui/src/lib/mockIpc.ts mock app_version
+if [[ -f "$ROOT/gui/src/lib/mockIpc.ts" ]]; then
+  current="$(mock_ipc_of)"
+  if [[ -n $current ]]; then
+    if [[ $current != "$VER" ]]; then
+      if [[ $FIX -eq 1 ]]; then
+        sed -i "s/^\([[:space:]]*app_version: \"\)[^\"]*\",/\1$VER\",/" "$ROOT/gui/src/lib/mockIpc.ts"
+        echo "fixed gui/src/lib/mockIpc.ts app_version -> $VER"
+      else
+        printf \
+          'MISMATCH gui/src/lib/mockIpc.ts app_version: %s (Cargo.toml: %s)\n' \
+          "'$current'" "$VER" >&2
+        fail=1
+      fi
+    fi
+  else
+    echo "gui/src/lib/mockIpc.ts: app_version line not found" >&2
     fail=1
   fi
 fi
