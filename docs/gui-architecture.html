@@ -1,327 +1,1772 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>pakmap GUI Architecture Diagram</title>
-  <!-- Self-contained rendering: system monospace stack, no web-font fetch.
-       The two scripts below are OPTIONAL and power only the PNG/PDF export
-       buttons; the diagram renders fully offline without them. -->
-  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" integrity="sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/" crossorigin="anonymous"></script>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
-      background: #020617;
-      min-height: 100vh;
-      padding: 2rem;
-      color: white;
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>pakmap v0.13.0 — GUI Architecture &amp; IPC Contract</title>
+<script>
+(function(){
+  try {
+    var saved = localStorage.getItem("pakmap-arch-theme");
+    var t = (saved === "light" || saved === "dark")
+      ? saved
+      : (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    document.documentElement.setAttribute("data-theme", t);
+  } catch (e) {}
+})();
+</script>
+<style>
+  /* ==========================================================================
+     pakmap v0.13.0 Design Tokens — synced with gui/src/index.css
+     Dark = brand default; Light = independently designed WCAG 2.1 AA palette
+     ========================================================================== */
+  :root, :root[data-theme="dark"] {
+    --bg: #080d17;
+    --bg-elev: #0c1322;
+    --card: #0f1728;
+    --card-muted: #162033;
+    --card-hover: #1b2840;
+    --fg: #f1f5f9;
+    --muted: #94a3b8;
+    --subtle: #64748b;
+    --border: #2a3a55;
+    --border-soft: rgba(42, 58, 85, 0.55);
+    --accent: #22c55e;
+    --accent-soft: rgba(34, 197, 94, 0.14);
+    --on-accent: #07131f;
+    --sky: #38bdf8;
+    --sky-soft: rgba(56, 189, 248, 0.14);
+    --violet: #a78bfa;
+    --violet-soft: rgba(167, 139, 250, 0.14);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.14);
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.14);
+    --shadow: 0 12px 32px rgba(2, 6, 23, 0.48);
+    --glow: radial-gradient(62% 45% at 50% 0%, rgba(56, 189, 248, 0.11), transparent 72%);
+    --svg-bg: #0a101d;
+    --svg-lane: rgba(15, 23, 40, 0.72);
+    --svg-node: #111b30;
+    --svg-node-hover: #172540;
+    --svg-grid: rgba(148, 163, 184, 0.06);
+    color-scheme: dark;
+  }
+
+  :root[data-theme="light"] {
+    --bg: #f1f5f9;
+    --bg-elev: #f8fafc;
+    --card: #ffffff;
+    --card-muted: #e9eef6;
+    --card-hover: #dfe7f2;
+    --fg: #0f172a;
+    --muted: #475569;
+    --subtle: #64748b;
+    --border: #cbd6e4;
+    --border-soft: rgba(203, 214, 228, 0.85);
+    --accent: #166534;
+    --accent-soft: rgba(22, 101, 52, 0.11);
+    --on-accent: #f8fafc;
+    --sky: #075985;
+    --sky-soft: rgba(7, 89, 133, 0.11);
+    --violet: #6d28d9;
+    --violet-soft: rgba(109, 40, 217, 0.11);
+    --amber: #b45309;
+    --amber-soft: rgba(180, 83, 9, 0.12);
+    --red: #b91c1c;
+    --red-soft: rgba(185, 28, 28, 0.11);
+    --shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+    --glow: radial-gradient(62% 45% at 50% 0%, rgba(7, 89, 133, 0.08), transparent 72%);
+    --svg-bg: #f8fafc;
+    --svg-lane: rgba(233, 238, 246, 0.72);
+    --svg-node: #ffffff;
+    --svg-node-hover: #f1f5f9;
+    --svg-grid: rgba(15, 23, 42, 0.05);
+    color-scheme: light;
+  }
+
+  :root {
+    --font-sans: "Inter", "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --max-w: 1360px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    background-image: var(--glow);
+    background-attachment: fixed;
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--sky); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre, .mono { font-family: var(--font-mono); }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  /* Focus ring */
+  :focus-visible {
+    outline: 2px solid var(--sky);
+    outline-offset: 2px;
+  }
+
+  /* Reading progress bar */
+  #progbar {
+    position: fixed; top: 0; left: 0; height: 2px; width: 0;
+    background: linear-gradient(90deg, var(--accent), var(--sky), var(--violet));
+    z-index: 60; pointer-events: none;
+  }
+
+  /* Sticky top bar */
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--bg) 84%, transparent);
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .topbar-inner {
+    max-width: var(--max-w); margin: 0 auto; padding: 0 24px;
+    height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--fg);
+    white-space: nowrap;
+  }
+  .brand:hover { text-decoration: none; }
+  .brand-title { font-size: 15px; letter-spacing: -0.02em; }
+  .ver-pill {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+    padding: 2px 8px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .nav-links {
+    display: flex; align-items: center; gap: 4px; overflow-x: auto;
+  }
+  .nav-links a {
+    color: var(--muted); font-size: 12.5px; font-weight: 500;
+    padding: 6px 10px; border-radius: 7px; white-space: nowrap;
+    transition: color .15s, background .15s;
+  }
+  .nav-links a:hover, .nav-links a[aria-current="location"] {
+    color: var(--fg); background: var(--card-muted); text-decoration: none;
+  }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .icon-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 32px; padding: 0 11px; border-radius: 8px;
+    background: var(--card); color: var(--fg);
+    border: 1px solid var(--border); font-size: 12px; font-weight: 500;
+    font-family: var(--font-sans); cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .icon-btn:hover { background: var(--card-muted); border-color: var(--sky); }
+  .icon-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  /* Layout container */
+  .wrap { max-width: var(--max-w); margin: 0 auto; padding: 32px 24px 80px; }
+
+  /* Hero */
+  .hero { margin-bottom: 32px; }
+  .kicker {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: var(--font-mono); font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--sky); margin-bottom: 10px;
+  }
+  .kicker .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); flex-shrink: 0; }
+  .hero h1 {
+    margin: 0 0 10px; font-size: clamp(24px, 3vw, 34px); font-weight: 750;
+    letter-spacing: -0.03em; line-height: 1.15;
+  }
+  .hero p {
+    margin: 0; max-width: 78ch; color: var(--muted); font-size: 14.5px;
+  }
+
+  /* KPI Strip */
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px; margin-top: 22px;
+  }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 4px;
+    box-shadow: var(--shadow);
+  }
+  .kpi-label {
+    font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .kpi-val {
+    font-family: var(--font-mono); font-size: 20px; font-weight: 700;
+    font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+  }
+  .kpi-sub { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+  .c-green { color: var(--accent); }
+  .c-sky { color: var(--sky); }
+  .c-violet { color: var(--violet); }
+  .c-amber { color: var(--amber); }
+  .c-red { color: var(--red); }
+
+  /* Sections */
+  section { margin-top: 56px; scroll-margin-top: 74px; }
+  .sec-head {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; margin-bottom: 16px;
+  }
+  .sec-num {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .sec-head h2 {
+    margin: 3px 0 0; font-size: 21px; font-weight: 700; letter-spacing: -0.02em;
+  }
+  .sec-note { font-size: 12.5px; color: var(--muted); max-width: 64ch; }
+
+  /* Filter pill bar */
+  .pill-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 30px; padding: 0 12px; border-radius: 999px;
+    background: var(--card); color: var(--muted);
+    border: 1px solid var(--border); font-size: 12px; font-weight: 500;
+    font-family: var(--font-sans); cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .pill:hover { color: var(--fg); border-color: var(--sky); }
+  .pill[aria-pressed="true"] {
+    background: var(--sky-soft); color: var(--sky);
+    border-color: color-mix(in srgb, var(--sky) 65%, transparent);
+    font-weight: 600;
+  }
+  .pill .swatch { width: 8px; height: 8px; border-radius: 50%; }
+
+  /* Interactive Architecture Split */
+  .arch-grid {
+    display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr);
+    gap: 16px; align-items: start;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+    min-width: 0;
+  }
+  .svg-shell {
+    padding: 14px; overflow-x: auto; position: relative;
+  }
+  .svg-hint {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 8px;
+    padding: 0 4px 10px; font-size: 12px; color: var(--muted);
+  }
+  .legend-inline { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; }
+  .legend-inline span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend-line { width: 16px; height: 2px; border-radius: 2px; display: inline-block; }
+
+  /* SVG diagram styling */
+  #archSvg {
+    width: 100%; height: auto; min-width: 720px; display: block;
+    background: var(--svg-bg); border: 1px solid var(--border-soft); border-radius: 10px;
+  }
+  .svg-lane { fill: var(--svg-lane); stroke: var(--border); stroke-width: 1; }
+  .svg-lane-lbl {
+    fill: var(--muted); font-family: var(--font-mono); font-size: 10px;
+    font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+  }
+  .svg-node {
+    cursor: pointer; transition: opacity .2s ease, transform .15s ease;
+  }
+  .svg-node rect.node-bg {
+    fill: var(--svg-node); stroke: var(--border); stroke-width: 1.4;
+    transition: fill .15s, stroke .15s, stroke-width .15s;
+  }
+  .svg-node:hover rect.node-bg { fill: var(--svg-node-hover); stroke: var(--sky); stroke-width: 1.8; }
+  .svg-node.selected rect.node-bg {
+    fill: var(--svg-node-hover); stroke-width: 2.3;
+    filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.28));
+  }
+  .svg-node.dim { opacity: 0.24; }
+  .svg-node text.n-title {
+    fill: var(--fg); font-family: var(--font-sans); font-size: 12.5px; font-weight: 700;
+  }
+  .svg-node text.n-sub {
+    fill: var(--muted); font-family: var(--font-mono); font-size: 9.1px;
+  }
+  .svg-node text.n-badge {
+    font-family: var(--font-mono); font-size: 9.2px; font-weight: 700;
+  }
+  .svg-edge {
+    fill: none; stroke-width: 1.8; transition: opacity .2s ease, stroke-width .2s ease;
+  }
+  .svg-edge.dim { opacity: 0.12; }
+  .svg-edge.lit { stroke-width: 2.6; }
+  .svg-edge-lbl { transition: opacity .2s ease; }
+  .svg-edge-lbl.dim { opacity: 0.15; }
+  @media (prefers-reduced-motion: no-preference) {
+    .svg-edge.lit.flow-dash {
+      stroke-dasharray: 7 5;
+      animation: flowDash 1.2s linear infinite;
     }
-    .container { max-width: 1200px; margin: 0 auto; }
-    .header { margin-bottom: 2rem; }
-    .header-row { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
-    .pulse-dot { width: 12px; height: 12px; background: #22d3ee; border-radius: 50%; animation: pulse 2s infinite; }
-    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-    h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em; }
-    .subtitle { color: #94a3b8; font-size: 0.875rem; margin-left: 1.75rem; }
-    .diagram-container {
-      background: rgba(15, 23, 42, 0.5);
-      border-radius: 1rem;
-      border: 1px solid #1e293b;
-      padding: 1.5rem;
-      overflow-x: auto;
+    @keyframes flowDash {
+      from { stroke-dashoffset: 24; }
+      to { stroke-dashoffset: 0; }
     }
-    svg { width: 100%; min-width: 900px; display: block; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: 2rem; }
-    .card { background: rgba(15, 23, 42, 0.5); border-radius: 0.75rem; border: 1px solid #1e293b; padding: 1.25rem; }
-    .card-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
-    .card-dot { width: 8px; height: 8px; border-radius: 50%; }
-    .card-dot.cyan { background: #22d3ee; }
-    .card-dot.emerald { background: #34d399; }
-    .card-dot.violet { background: #a78bfa; }
-    .card-dot.amber { background: #fbbf24; }
-    .card-dot.rose { background: #fb7185; }
-    .card h3 { font-size: 0.875rem; font-weight: 600; }
-    .card ul { list-style: none; color: #94a3b8; font-size: 0.75rem; }
-    .card li { margin-bottom: 0.375rem; }
-    .footer { text-align: center; margin-top: 1.5rem; color: #475569; font-size: 0.75rem; }
-    .toolbar { display: flex; gap: 0.5rem; margin-left: auto; flex-shrink: 0; align-items: center; }
-    .toolbar-toggle {
-      background: transparent; border: none; color: #475569; cursor: pointer;
-      font-size: 1.25rem; line-height: 1; padding: 0.25rem 0.5rem; border-radius: 0.375rem;
-      transition: color 0.2s, background 0.2s;
-    }
-    .toolbar-toggle:hover { color: #94a3b8; background: rgba(30, 41, 59, 0.5); }
-    .toolbar-actions { display: none; gap: 0.5rem; }
-    .toolbar.expanded .toolbar-actions { display: flex; }
-    .toolbar-actions button {
-      background: rgba(30, 41, 59, 0.8); border: 1px solid #334155; color: #94a3b8;
-      padding: 0.375rem 0.75rem; border-radius: 0.375rem; font-family: inherit;
-      font-size: 0.75rem; cursor: pointer; transition: all 0.2s; white-space: nowrap;
-    }
-    .toolbar-actions button:hover { background: rgba(51, 65, 85, 0.8); color: white; border-color: #475569; }
-    @media print {
-      body { background: #020617; padding: 1rem; }
-      .toolbar { display: none !important; }
-    }
-  </style>
+  }
+
+  /* Inspector Panel */
+  .inspector {
+    padding: 18px 20px; position: sticky; top: 72px;
+  }
+  .insp-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    padding-bottom: 12px; border-bottom: 1px solid var(--border-soft); margin-bottom: 14px;
+  }
+  .insp-tier {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px;
+  }
+  .insp-head h3 { margin: 0; font-size: 17px; letter-spacing: -0.02em; }
+  .insp-pill {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+    padding: 3px 8px; border-radius: 6px; white-space: nowrap;
+  }
+  .insp-summary { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .insp-block { margin-bottom: 14px; }
+  .insp-block:last-child { margin-bottom: 0; }
+  .insp-block h4 {
+    margin: 0 0 6px; font-family: var(--font-mono); font-size: 10.5px;
+    text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+  }
+  .file-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .file-chip {
+    font-family: var(--font-mono); font-size: 11px; padding: 3px 8px;
+    border-radius: 6px; background: var(--card-muted); border: 1px solid var(--border-soft);
+    color: var(--fg);
+  }
+  .insp-list {
+    margin: 0; padding-left: 17px; font-size: 12.5px; color: var(--fg);
+  }
+  .insp-list li { margin-bottom: 5px; }
+  .insp-list li strong { color: var(--fg); }
+  .insp-list li code {
+    font-size: 11.2px; padding: 1px 5px; border-radius: 4px;
+    background: var(--card-muted); color: var(--sky);
+  }
+  .insp-nav {
+    display: flex; flex-wrap: wrap; gap: 5px; margin-top: 14px;
+    padding-top: 12px; border-top: 1px solid var(--border-soft);
+  }
+  .mini-node-btn {
+    font-family: var(--font-mono); font-size: 10.5px; padding: 3px 7px;
+    border-radius: 5px; background: var(--card-muted); color: var(--muted);
+    border: 1px solid transparent; cursor: pointer;
+  }
+  .mini-node-btn:hover { color: var(--fg); border-color: var(--border); }
+  .mini-node-btn.active { background: var(--sky-soft); color: var(--sky); border-color: var(--sky); }
+
+  /* Controls Row for IPC Explorer */
+  .controls-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 14px;
+  }
+  .search-input {
+    min-width: 240px; flex: 0 1 320px; height: 34px; padding: 0 12px;
+    border-radius: 8px; border: 1px solid var(--border);
+    background: var(--card); color: var(--fg); font-size: 13px;
+    font-family: var(--font-sans);
+  }
+  .search-input::placeholder { color: var(--subtle); }
+  .count-note { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+
+  /* Data Tables */
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; text-align: left; }
+  thead th {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted);
+    padding: 11px 14px; border-bottom: 1px solid var(--border);
+    background: var(--card-muted); white-space: nowrap;
+  }
+  tbody td {
+    padding: 11px 14px; border-bottom: 1px solid var(--border-soft);
+    vertical-align: top; font-size: 12.8px;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: color-mix(in srgb, var(--card-muted) 48%, transparent); }
+
+  .tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+    padding: 2px 7px; border-radius: 5px; white-space: nowrap;
+  }
+  .t-sync { background: var(--accent-soft); color: var(--accent); }
+  .t-async { background: var(--sky-soft); color: var(--sky); }
+  .t-chan { background: var(--violet-soft); color: var(--violet); }
+  .t-warn { background: var(--amber-soft); color: var(--amber); }
+  .t-err { background: var(--red-soft); color: var(--red); }
+  .t-muted { background: var(--card-muted); color: var(--muted); }
+
+  .cmd-name { font-family: var(--font-mono); font-weight: 700; color: var(--fg); font-size: 12.5px; }
+  .cmd-ver { font-family: var(--font-mono); font-size: 10px; color: var(--muted); margin-left: 6px; }
+  .sig { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); }
+
+  /* Wire Schema Tabs */
+  .schema-box { margin-top: 16px; overflow: hidden; }
+  .schema-tabs {
+    display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 14px;
+    background: var(--card-muted); border-bottom: 1px solid var(--border);
+  }
+  .schema-tab {
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 600;
+    padding: 5px 10px; border-radius: 6px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .schema-tab:hover { color: var(--fg); }
+  .schema-tab[aria-selected="true"] {
+    background: var(--card); color: var(--sky); border-color: var(--border);
+  }
+  .schema-pre {
+    margin: 0; padding: 14px 18px; font-size: 12px; line-height: 1.55;
+    overflow-x: auto; color: var(--fg); background: var(--svg-bg);
+  }
+
+  /* Failure Matrix & Smoke Split */
+  .fail-grid {
+    display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(290px, 1fr);
+    gap: 16px; align-items: start;
+  }
+  .smoke-card { padding: 18px 20px; }
+  .smoke-card h3 { margin: 0 0 6px; font-size: 16px; }
+  .smoke-card p { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); }
+  .exit-row {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 10px 12px; border-radius: 8px; background: var(--card-muted);
+    border: 1px solid var(--border-soft); margin-bottom: 8px;
+  }
+  .exit-code {
+    font-family: var(--font-mono); font-size: 12px; font-weight: 800;
+    padding: 3px 8px; border-radius: 6px; flex-shrink: 0;
+  }
+  .cmd-copy {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 11px; border-radius: 8px; background: var(--svg-bg);
+    border: 1px solid var(--border); margin-top: 12px;
+  }
+  .cmd-copy code { font-size: 11px; color: var(--sky); word-break: break-all; }
+  .copy-btn {
+    flex-shrink: 0; font-size: 11px; font-family: var(--font-mono); font-weight: 600;
+    padding: 4px 8px; border-radius: 6px; background: var(--card-muted);
+    color: var(--fg); border: 1px solid var(--border); cursor: pointer;
+  }
+  .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Security & Budgets Grid */
+  .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .three-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .panel { padding: 18px 20px; }
+  .panel h3 { margin: 0 0 10px; font-size: 15.5px; display: flex; align-items: center; gap: 8px; }
+  .panel p { margin: 0; font-size: 12.8px; color: var(--muted); }
+
+  /* Budget Meters */
+  .meter { margin-bottom: 16px; }
+  .meter:last-child { margin-bottom: 0; }
+  .meter-top {
+    display: flex; justify-content: space-between; align-items: baseline;
+    gap: 8px; margin-bottom: 5px; font-size: 12.5px;
+  }
+  .meter-top strong { font-weight: 600; }
+  .meter-track {
+    height: 9px; border-radius: 999px; background: var(--card-muted);
+    overflow: hidden; border: 1px solid var(--border-soft);
+  }
+  .meter-fill { height: 100%; border-radius: 999px; }
+  .meter-meta { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+
+  .sec-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+  .sec-card .sec-k {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  .sec-card h4 { margin: 0; font-size: 14.5px; }
+  .sec-card p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .sec-card code {
+    font-size: 11px; padding: 1px 4px; border-radius: 4px; background: var(--card-muted);
+    color: var(--fg);
+  }
+
+  /* Footer */
+  footer {
+    margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--border-soft);
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+    font-size: 12px; color: var(--muted);
+  }
+
+  /* Responsive */
+  @media (max-width: 1100px) {
+    .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .arch-grid, .fail-grid { grid-template-columns: minmax(0, 1fr); }
+    .inspector { position: static; }
+    .three-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .topbar-inner { padding: 0 12px; gap: 8px; }
+    .brand { gap: 7px; min-width: 0; }
+    .brand-title { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+    .icon-btn { padding: 0 8px; }
+    .icon-btn span { display: none; }
+    .nav-links { display: none; }
+    .wrap { padding: 20px 14px 56px; }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .two-col, .three-col { grid-template-columns: minmax(0, 1fr); }
+    .search-input { min-width: 0; width: 100%; flex: 1 1 100%; }
+  }
+
+  /* Print */
+  @media print {
+    .topbar, #progbar, .pill-bar, .controls-bar, .copy-btn, .insp-nav { display: none !important; }
+    body { background: #fff !important; color: #0f172a !important; }
+    .card { box-shadow: none !important; break-inside: avoid; }
+    .arch-grid, .fail-grid { grid-template-columns: 1fr !important; }
+  }
+</style>
 </head>
 <body>
-  <div class="container" id="report-container">
-    <div class="header">
-      <div class="header-row">
-        <div class="pulse-dot"></div>
-        <h1>pakmap GUI Architecture</h1>
-        <div class="toolbar">
-          <div class="toolbar-actions">
-            <button onclick="copyAsImage(this)">📋 Copy</button>
-            <button onclick="downloadPNG(this)">🖼️ PNG</button>
-            <button onclick="downloadPDF(this)">📄 PDF</button>
-          </div>
-          <button class="toolbar-toggle" onclick="this.parentElement.classList.toggle('expanded')" title="Export options" aria-label="Export options">⋯</button>
-        </div>
-      </div>
-      <p class="subtitle">Tauri 2.12 shell over the pakmap core — phase AB (spike), one process, zero logic duplication</p>
-    </div>
+<div id="progbar" aria-hidden="true"></div>
 
-    <div class="diagram-container">
-      <svg viewBox="0 0 1000 700">
-        <defs>
-          <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" fill="#64748b" />
-          </marker>
-          <marker id="arrowhead-cyan" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" fill="#22d3ee" />
-          </marker>
-          <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5"/>
-          </pattern>
-        </defs>
-
-        <rect width="100%" height="100%" fill="url(#grid)" />
-
-        <!-- Legend (above the region, outside all boundaries) -->
-        <text x="300" y="14" fill="white" font-size="10" font-weight="600">Legend</text>
-        <rect x="352" y="6" width="16" height="10" rx="2" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1"/>
-        <text x="372" y="14" fill="#94a3b8" font-size="8">Frontend</text>
-        <rect x="442" y="6" width="16" height="10" rx="2" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1"/>
-        <text x="462" y="14" fill="#94a3b8" font-size="8">Backend</text>
-        <rect x="532" y="6" width="16" height="10" rx="2" fill="rgba(251, 146, 60, 0.3)" stroke="#fb923c" stroke-width="1"/>
-        <text x="552" y="14" fill="#94a3b8" font-size="8">IPC bridge</text>
-        <rect x="642" y="6" width="16" height="10" rx="2" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1"/>
-        <text x="662" y="14" fill="#94a3b8" font-size="8">Store/DB</text>
-        <rect x="742" y="6" width="16" height="10" rx="2" fill="rgba(136, 19, 55, 0.4)" stroke="#fb7185" stroke-width="1"/>
-        <text x="762" y="14" fill="#94a3b8" font-size="8">Privileged ops</text>
-        <rect x="872" y="6" width="16" height="10" rx="2" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1"/>
-        <text x="892" y="14" fill="#94a3b8" font-size="8">External</text>
-
-        <!-- Process boundary: everything from IPC down to core lib is ONE binary -->
-        <rect x="290" y="30" width="680" height="650" rx="12" fill="rgba(52, 211, 153, 0.04)" stroke="#34d399" stroke-width="1" stroke-dasharray="8,4"/>
-        <text x="302" y="48" fill="#34d399" font-size="10" font-weight="600">pakmap-gui process (single binary, in-process libalpm)</text>
-
-        <!-- ============== ARROWS (drawn first, sit behind boxes) ============== -->
-
-        <!-- 1 invoke / 2 staged events: webview <-> IPC -->
-        <line x1="560" y1="178" x2="560" y2="222" stroke="#22d3ee" stroke-width="1.5" marker-end="url(#arrowhead-cyan)"/>
-        <text x="544" y="204" fill="#94a3b8" font-size="9" text-anchor="end">1 invoke</text>
-        <line x1="710" y1="222" x2="710" y2="178" stroke="#fb923c" stroke-width="1.5" stroke-dasharray="5,5" marker-end="url(#arrowhead)"/>
-        <text x="726" y="204" fill="#fb923c" font-size="9">2 staged events</text>
-
-        <!-- 3 commands / events between IPC backend halves -->
-        <line x1="560" y1="292" x2="560" y2="340" stroke="#fb923c" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <text x="544" y="320" fill="#94a3b8" font-size="9" text-anchor="end">3 commands</text>
-        <line x1="710" y1="340" x2="710" y2="292" stroke="#fb923c" stroke-width="1.5" stroke-dasharray="5,5" marker-end="url(#arrowhead)"/>
-        <text x="726" y="320" fill="#fb923c" font-size="9">emit</text>
-
-        <!-- 4 backend -> core lib -->
-        <line x1="630" y1="462" x2="630" y2="505" stroke="#34d399" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <text x="646" y="488" fill="#94a3b8" font-size="9">4 lib calls (worker threads)</text>
-
-        <!-- 5 core -> pacman DB (in-process alpm) -->
-        <path d="M 350 520 L 262 520 L 262 160 L 246 160" fill="none" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <text x="268" y="512" fill="#a78bfa" font-size="9">5 alpm (in-process)</text>
-
-        <!-- 6 core -> flatpak appstream -->
-        <path d="M 350 556 L 272 556 L 272 282 L 246 282" fill="none" stroke="#a78bfa" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <text x="278" y="548" fill="#a78bfa" font-size="9">6 appstream read</text>
-
-        <!-- 7 core -> AUR RPC (network, async) -->
-        <path d="M 350 592 L 282 592 L 282 404 L 246 404" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,5" marker-end="url(#arrowhead)"/>
-        <text x="288" y="584" fill="#64748b" font-size="9">7 RPC v5 (gzip + warm pool)</text>
-
-        <!-- 8 backend -> pkexec/pacman/flatpak (escalation boundary) -->
-        <path d="M 430 440 L 266 440 L 266 614 L 256 614" fill="none" stroke="#fb7185" stroke-width="1.5" stroke-dasharray="5,5" marker-end="url(#arrowhead)"/>
-        <text x="272" y="432" fill="#fb7185" font-size="9">8 install/remove/upgrade/clean</text>
-
-        <!-- ============== COMPONENTS ============== -->
-
-        <!-- Frontend (webview content) -->
-        <rect x="420" y="70" width="400" height="108" rx="8" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" stroke-width="1.5"/>
-        <text x="620" y="95" fill="white" font-size="12" font-weight="600" text-anchor="middle">GUI webview (frontend)</text>
-        <text x="620" y="117" fill="#94a3b8" font-size="9" text-anchor="middle">React 19 + TS + Tailwind 4, Vite</text>
-        <text x="620" y="133" fill="#94a3b8" font-size="9" text-anchor="middle">stream reducer mirrors SearchStage generations</text>
-        <text x="620" y="149" fill="#94a3b8" font-size="9" text-anchor="middle">filters · detail pane · operation progress</text>
-        <text x="620" y="168" fill="#22d3ee" font-size="8" text-anchor="middle">WebKitGTK (webkit2gtk-4.1) · system webview</text>
-
-        <!-- IPC bridge -->
-        <rect x="430" y="222" width="400" height="70" rx="8" fill="rgba(251, 146, 60, 0.3)" stroke="#fb923c" stroke-width="1.5"/>
-        <text x="630" y="245" fill="white" font-size="11" font-weight="600" text-anchor="middle">Tauri IPC</text>
-        <text x="630" y="263" fill="#94a3b8" font-size="9" text-anchor="middle">typed commands · per-op channels · error envelope {code,message,hint}</text>
-        <text x="630" y="280" fill="#fb923c" font-size="8" text-anchor="middle">generation guard: superseded searches drop out incrementally</text>
-
-        <!-- Tauri backend shell -->
-        <rect x="420" y="340" width="400" height="122" rx="8" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
-        <text x="620" y="365" fill="white" font-size="12" font-weight="600" text-anchor="middle">pakmap-gui backend (Tauri 2.12)</text>
-        <text x="620" y="387" fill="#94a3b8" font-size="9" text-anchor="middle">commands: get_config_summary · search (staged) · updates · stats</text>
-        <text x="620" y="403" fill="#94a3b8" font-size="9" text-anchor="middle">list_installed · package_info · install · remove · upgrade · clean</text>
-        <text x="620" y="419" fill="#94a3b8" font-size="9" text-anchor="middle">progress/cancel events · AUR warm-up at launch</text>
-        <text x="620" y="450" fill="#34d399" font-size="8" text-anchor="middle">no unwrap/expect in prod (same P5 lints as core)</text>
-
-        <!-- Core library -->
-        <rect x="330" y="505" width="600" height="105" rx="8" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" stroke-width="1.5"/>
-        <text x="630" y="530" fill="white" font-size="12" font-weight="600" text-anchor="middle">pakmap core (library path-dep — single source of truth)</text>
-        <text x="630" y="552" fill="#94a3b8" font-size="9" text-anchor="middle">config · search (repo/aur/flatpak staged) · sources · install · updates</text>
-        <text x="630" y="568" fill="#94a3b8" font-size="9" text-anchor="middle">news · orphans · diff · stats · timing BackendTimer</text>
-        <text x="630" y="598" fill="#34d399" font-size="8" text-anchor="middle">sprint guarantees inherited: appstream ~150ms · warm pool ~320ms · 166-test contract</text>
-
-        <!-- Left column: system resources (outside the process) -->
-
-        <!-- pacman DB -->
-        <rect x="40" y="120" width="200" height="80" rx="6" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.5"/>
-        <text x="140" y="145" fill="white" font-size="11" font-weight="600" text-anchor="middle">pacman DB — libalpm</text>
-        <text x="140" y="163" fill="#94a3b8" font-size="9" text-anchor="middle">sync repos + localdb</text>
-        <text x="140" y="179" fill="#94a3b8" font-size="9" text-anchor="middle">alpm crate linked in-process</text>
-
-        <!-- flatpak appstream -->
-        <rect x="40" y="242" width="200" height="80" rx="6" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" stroke-width="1.5"/>
-        <text x="140" y="267" fill="white" font-size="11" font-weight="600" text-anchor="middle">flatpak appstream</text>
-        <text x="140" y="285" fill="#94a3b8" font-size="9" text-anchor="middle">local appstream.xml direct read</text>
-        <text x="140" y="301" fill="#94a3b8" font-size="9" text-anchor="middle">fail-open: bounded flatpak spawn</text>
-
-        <!-- AUR RPC -->
-        <rect x="40" y="364" width="200" height="80" rx="6" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1.5"/>
-        <text x="140" y="389" fill="white" font-size="11" font-weight="600" text-anchor="middle">AUR RPC v5</text>
-        <text x="140" y="407" fill="#94a3b8" font-size="9" text-anchor="middle">network · gzip · popularity sort</text>
-        <text x="140" y="423" fill="#94a3b8" font-size="9" text-anchor="middle">5s connect bound · custom mirrors</text>
-
-        <!-- CLI/TUI sibling -->
-        <rect x="40" y="472" width="200" height="70" rx="6" fill="rgba(30, 41, 59, 0.5)" stroke="#94a3b8" stroke-width="1.5"/>
-        <text x="140" y="494" fill="white" font-size="11" font-weight="600" text-anchor="middle">pakmap CLI · TUI</text>
-        <text x="140" y="512" fill="#94a3b8" font-size="9" text-anchor="middle">same core lib, untouched</text>
-        <text x="140" y="528" fill="#94a3b8" font-size="9" text-anchor="middle">166-test contract guards them</text>
-
-        <!-- pkexec / pacman / flatpak ops -->
-        <rect x="40" y="574" width="210" height="92" rx="6" fill="rgba(136, 19, 55, 0.4)" stroke="#fb7185" stroke-width="1.5"/>
-        <text x="145" y="598" fill="white" font-size="11" font-weight="600" text-anchor="middle">packaging operations</text>
-        <text x="145" y="616" fill="#94a3b8" font-size="9" text-anchor="middle">pkexec → pacman (polkit auth)</text>
-        <text x="145" y="632" fill="#94a3b8" font-size="9" text-anchor="middle">flatpak ops user-scope</text>
-        <text x="145" y="648" fill="#94a3b8" font-size="9" text-anchor="middle">GUI never runs as root</text>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a href="#top" class="brand">
+      <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#080d17" stroke="#2a3a55" stroke-width="1.2"/>
+        <path d="M9 7h7.5c4.2 0 7.2 2.8 7.2 6.8 0 4-3 6.8-7.2 6.8H13v4.4H9V7zm4 9.7h3.3c1.9 0 3.2-1.1 3.2-2.9s-1.3-2.9-3.2-2.9H13v5.8z" fill="#22c55e"/>
+        <circle cx="16.4" cy="13.8" r="2.1" fill="#38bdf8"/>
       </svg>
+      <span class="brand-title">pakmap GUI Architecture</span>
+      <span class="ver-pill">v0.13.0</span>
+    </a>
+
+    <nav class="nav-links" aria-label="Architecture sections">
+      <a href="#diagram">Diagram</a>
+      <a href="#ipc">IPC Contract (23)</a>
+      <a href="#failures">Failure Matrix</a>
+      <a href="#budgets">Budgets &amp; Security</a>
+      <a href="#testing">Verification</a>
+    </nav>
+
+    <div class="top-actions">
+      <button type="button" class="icon-btn" id="themeBtn" aria-label="Toggle color theme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <span id="themeLbl">Theme</span>
+      </button>
+      <button type="button" class="icon-btn" id="exportSvgBtn" title="Download architecture diagram as standalone SVG">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>SVG</span>
+      </button>
+      <button type="button" class="icon-btn" id="printBtn" title="Print or save PDF">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        <span>Print</span>
+      </button>
     </div>
-
-    <div class="cards">
-      <div class="card">
-        <div class="card-header">
-          <div class="card-dot emerald"></div>
-          <h3>Zero-duplication core</h3>
-        </div>
-        <ul>
-          <li>• GUI = new shell over the same <code>pakmap</code> lib</li>
-          <li>• CLI/TUI code paths untouched by design</li>
-          <li>• 166 existing tests = frozen regression contract</li>
-          <li>• workspace member <code>gui/src-tauri</code>, CLI default-members unchanged</li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div class="card-dot orange"></div>
-          <h3>Staged streaming IPC</h3>
-        </div>
-        <ul>
-          <li>• per-backend events: Repo → Aur → Flatpak → Done</li>
-          <li>• same active_search generation guard as the TUI</li>
-          <li>• no join-all-before-paint: first leg renders immediately</li>
-          <li>• errors as {code, message, hint} — copy from CLI hints</li>
-        </ul>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div class="card-dot rose"></div>
-          <h3>Privilege model</h3>
-        </div>
-        <ul>
-          <li>• GUI process never elevated</li>
-          <li>• pacman ops via pkexec (polkit handles auth UI)</li>
-          <li>• flatpak ops stay user-scope (no escalation)</li>
-          <li>• ops cancellable between phases only — never mid-transaction</li>
-        </ul>
-      </div>
-    </div>
-
-    <p class="footer">
-      pakmap v0.7.0 · phase AB (foundation spike) · flows: 1–4 in-process IPC, 5–7 data sources, 8 escalation
-    </p>
   </div>
+</header>
 
-  <script>
-    async function copyAsImage(btn) {
-      const orig = btn.textContent;
-      try {
-        const el = document.getElementById('report-container');
-        const r = el.getBoundingClientRect();
-        const pad = 32;
-        const canvas = await html2canvas(document.body, { backgroundColor: '#020617', scale: 2, useCORS: true, ignoreElements: (e) => e.classList && e.classList.contains('toolbar'), x: r.left + window.scrollX - pad, y: r.top + window.scrollY - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
-        const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-        btn.textContent = '✓ Copied!';
-      } catch (e) {
-        btn.textContent = '✗ Failed';
-      }
-      setTimeout(() => btn.textContent = orig, 2000);
-    }
+<main id="top" class="wrap">
+  <!-- ============ HERO ============ -->
+  <section class="hero" style="margin-top: 0">
+    <div class="kicker"><span class="dot"></span> Single-binary Tauri 2 companion &middot; Source of truth: docs/gui-architecture.md</div>
+    <h1>System Architecture &amp; IPC Contract</h1>
+    <p>
+      <code>pakmap-gui</code> wraps the existing <code>pakmap</code> core Rust library inside a Tauri 2 + WebKitGTK 4.1
+      desktop shell with a React 19, TypeScript, and Tailwind 4 frontend. Business logic, search orchestration,
+      the 79-key settings engine, AppImage validation, and safety gates live once in Rust — zero logic duplication,
+      strict CSP, and never running the GUI as root.
+    </p>
 
-    async function downloadPNG(btn) {
-      const orig = btn.textContent;
-      btn.textContent = '⏳ ...';
-      try {
-        const el = document.getElementById('report-container');
-        const r = el.getBoundingClientRect();
-        const pad = 32;
-        const canvas = await html2canvas(document.body, { backgroundColor: '#020617', scale: 2, useCORS: true, ignoreElements: (e) => e.classList && e.classList.contains('toolbar'), x: r.left + window.scrollX - pad, y: r.top + window.scrollY - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
-        const link = document.createElement('a');
-        link.download = 'pakmap-gui-architecture.png';
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-        btn.textContent = '✓ Done!';
-      } catch (e) {
-        btn.textContent = '✗ Failed';
-      }
-      setTimeout(() => btn.textContent = orig, 2000);
-    }
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">Tauri IPC Surface</div>
+        <div class="kpi-val c-sky">23 cmds</div>
+        <div class="kpi-sub">14 fast sync &middot; 9 async + <code>spawn_blocking</code> (drift-gated)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">GUI Binary Budget</div>
+        <div class="kpi-val c-green">10.38 MB</div>
+        <div class="kpi-sub"><span class="num">10,376,744 B</span> / <span class="num">10.5M</span> cap &middot; fat LTO &middot; <span class="num">97.6 KB</span> gzip JS</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Automated Checks</div>
+        <div class="kpi-val c-violet">688</div>
+        <div class="kpi-sub">558 Rust &middot; 71 Vitest &middot; 59 Playwright E2E &middot; 13 axe AA</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Cold-Start Gate</div>
+        <div class="kpi-val c-amber">&le; 3,000 ms</div>
+        <div class="kpi-sub">Splash ~0.2s &rarr; Paint ~1.1s &middot; Smoke exits <code>0 / 3 / 4</code></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Privilege &amp; Safety</div>
+        <div class="kpi-val c-green">Zero-Root</div>
+        <div class="kpi-sub"><code>pkexec</code> polkit &middot; 4 CSP hashes &middot; 79-key layered config</div>
+      </div>
+    </div>
+  </section>
 
-    async function downloadPDF(btn) {
-      const orig = btn.textContent;
-      btn.textContent = '⏳ ...';
-      try {
-        const el = document.getElementById('report-container');
-        const r = el.getBoundingClientRect();
-        const pad = 32;
-        const canvas = await html2canvas(document.body, { backgroundColor: '#020617', scale: 2, useCORS: true, ignoreElements: (e) => e.classList && e.classList.contains('toolbar'), x: r.left + window.scrollX - pad, y: r.top + window.scrollY - pad, width: r.width + pad * 2, height: r.height + pad * 2 });
-        const imgData = canvas.toDataURL('image/png');
-        const { jsPDF } = window.jspdf;
-        const orientation = canvas.width > canvas.height ? 'landscape' : 'portrait';
-        const pdf = new jsPDF({ orientation, unit: 'px', format: [canvas.width, canvas.height], hotfixes: ['px_scaling'] });
-        pdf.addImage(imgData, 'PNG', 0, 0, canvas.width, canvas.height);
-        pdf.save('pakmap-gui-architecture.pdf');
-        btn.textContent = '✓ Done!';
-      } catch (e) {
-        btn.textContent = '✗ Failed';
-      }
-      setTimeout(() => btn.textContent = orig, 2000);
+  <!-- ============ SECTION 1: INTERACTIVE DIAGRAM ============ -->
+  <section id="diagram" aria-labelledby="h-diagram">
+    <div class="sec-head">
+      <div>
+        <div class="sec-num">01 &middot; Interactive Architecture Map</div>
+        <h2 id="h-diagram">Process Layers, Trust Boundaries &amp; Data Flows</h2>
+      </div>
+      <div class="pill-bar" id="flowFilters" role="group" aria-label="Highlight architecture flow">
+        <button type="button" class="pill" data-flow="all" aria-pressed="true">All Flows</button>
+        <button type="button" class="pill" data-flow="search" aria-pressed="false"><span class="swatch" style="background:var(--accent)"></span>Staged Search</button>
+        <button type="button" class="pill" data-flow="ops" aria-pressed="false"><span class="swatch" style="background:var(--red)"></span>Privileged Ops</button>
+        <button type="button" class="pill" data-flow="async" aria-pressed="false"><span class="swatch" style="background:var(--sky)"></span>Async Offload</button>
+        <button type="button" class="pill" data-flow="settings" aria-pressed="false"><span class="swatch" style="background:var(--violet)"></span>Settings &amp; Theme</button>
+        <button type="button" class="pill" data-flow="boot" aria-pressed="false"><span class="swatch" style="background:var(--amber)"></span>Boot, Tray &amp; Smoke</button>
+      </div>
+    </div>
+
+    <div class="arch-grid">
+      <div class="card svg-shell">
+        <div class="svg-hint">
+          <span>Click any component node to inspect its files, commands, and security invariants.</span>
+          <div class="legend-inline">
+            <span><i class="legend-line" style="background:var(--accent)"></i>Stream / Search</span>
+            <span><i class="legend-line" style="background:var(--sky)"></i>Async / Blocking</span>
+            <span><i class="legend-line" style="background:var(--violet)"></i>Config / Safety</span>
+            <span><i class="legend-line" style="background:var(--red)"></i>Privilege / Ops</span>
+            <span><i class="legend-line" style="background:var(--amber)"></i>Boot / Smoke</span>
+          </div>
+        </div>
+
+        <svg id="archSvg" viewBox="0 0 920 670" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive pakmap GUI architecture diagram across frontend WebView, Tauri Rust backend, pakmap core library, and OS privilege boundaries">
+          <defs>
+            <pattern id="bgGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke="var(--svg-grid)" stroke-width="1"/>
+            </pattern>
+            <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="var(--accent)"/>
+            </marker>
+            <marker id="arr-sky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="var(--sky)"/>
+            </marker>
+            <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="var(--violet)"/>
+            </marker>
+            <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="var(--red)"/>
+            </marker>
+            <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="var(--amber)"/>
+            </marker>
+          </defs>
+
+          <rect x="0" y="0" width="920" height="670" fill="url(#bgGrid)"/>
+
+          <!-- TIER 1 LANE -->
+          <rect class="svg-lane" x="18" y="16" width="884" height="134" rx="12"/>
+          <text class="svg-lane-lbl" x="32" y="36">TIER 1 &middot; FRONTEND WEBVIEW (WEBKITGTK 4.1 &middot; REACT 19 + TS + TAILWIND 4 &middot; EMBEDDED VIA TAURI/CUSTOM-PROTOCOL)</text>
+
+          <!-- TIER 2 LANE -->
+          <rect class="svg-lane" x="18" y="182" width="884" height="142" rx="12"/>
+          <text class="svg-lane-lbl" x="32" y="202">TIER 2 &middot; TAURI 2 RUST BACKEND (GUI/SRC-TAURI &middot; CRATE-PRIVATE COMMANDS &middot; ZERO UNWRAP/EXPECT)</text>
+
+          <!-- TIER 3 LANE -->
+          <rect class="svg-lane" x="18" y="356" width="884" height="136" rx="12"/>
+          <text class="svg-lane-lbl" x="32" y="376">TIER 3 &middot; SHARED CORE LIBRARY (PAKMAP CRATE &middot; SINGLE SOURCE OF TRUTH FOR CLI, TUI &amp; GUI)</text>
+
+          <!-- TIER 4 LANE -->
+          <rect class="svg-lane" x="18" y="524" width="884" height="128" rx="12"/>
+          <text class="svg-lane-lbl" x="32" y="544">TIER 4 &middot; OS, NETWORK &amp; PRIVILEGE BOUNDARIES (UNPRIVILEGED GUI PROCESS &middot; POLKIT ESCALATION)</text>
+
+          <!-- ===== EDGES ===== -->
+          <!-- 1: UI Shell <-> IPC Facade -->
+          <path class="svg-edge flow-dash" data-flows="search,ops,async,settings,boot" data-nodes="ui_shell,ipc_facade"
+                d="M 332 94 L 368 94" stroke="var(--sky)" marker-end="url(#arr-sky)"/>
+          <!-- 2: Pre-Paint CSP -> UI Shell -->
+          <path class="svg-edge flow-dash" data-flows="boot,settings" data-nodes="csp_boot,ui_shell"
+                d="M 642 94 L 608 94" stroke="var(--amber)" marker-end="url(#arr-amber)"/>
+
+          <!-- 3: IPC Facade -> Sync Commands -->
+          <path class="svg-edge flow-dash" data-flows="search,ops,settings,boot" data-nodes="ipc_facade,sync_cmds"
+                d="M 440 136 L 440 160 L 180 160 L 180 214" stroke="var(--accent)" marker-end="url(#arr-green)"/>
+          <!-- 4: IPC Facade -> Async Pool -->
+          <path class="svg-edge flow-dash" data-flows="async" data-nodes="ipc_facade,async_cmds"
+                d="M 488 136 L 488 214" stroke="var(--sky)" marker-end="url(#arr-sky)"/>
+          <!-- 5: Lifecycle -> CSP/Splash & Tray events -->
+          <path class="svg-edge flow-dash" data-flows="boot,settings" data-nodes="lifecycle,csp_boot"
+                d="M 766 214 L 766 136" stroke="var(--amber)" marker-end="url(#arr-amber)"/>
+
+          <!-- 6: Sync Cmds -> Core Search & Ops -->
+          <path class="svg-edge flow-dash" data-flows="search,ops" data-nodes="sync_cmds,core_search"
+                d="M 150 308 L 150 388" stroke="var(--accent)" marker-end="url(#arr-green)"/>
+          <!-- 7: Sync Cmds -> Core Settings -->
+          <path class="svg-edge flow-dash" data-flows="settings" data-nodes="sync_cmds,core_settings"
+                d="M 248 308 L 248 338 L 430 338 L 430 388" stroke="var(--violet)" marker-end="url(#arr-violet)"/>
+          <!-- 8: Async Cmds -> Core Search/Updates -->
+          <path class="svg-edge flow-dash" data-flows="async" data-nodes="async_cmds,core_search"
+                d="M 436 308 L 436 332 L 210 332 L 210 388" stroke="var(--sky)" marker-end="url(#arr-sky)"/>
+          <!-- 9: Async Cmds -> Core Safety/AppImage -->
+          <path class="svg-edge flow-dash" data-flows="async,ops" data-nodes="async_cmds,core_safety"
+                d="M 548 308 L 548 338 L 728 338 L 728 388" stroke="var(--violet)" marker-end="url(#arr-violet)"/>
+          <!-- 10: Lifecycle -> Core Settings/Safety -->
+          <path class="svg-edge flow-dash" data-flows="boot,settings" data-nodes="lifecycle,core_settings"
+                d="M 730 308 L 730 326 L 510 326 L 510 388" stroke="var(--amber)" marker-end="url(#arr-amber)"/>
+
+          <!-- 11: Core Search -> Package & Network Backends -->
+          <path class="svg-edge flow-dash" data-flows="search,async" data-nodes="core_search,os_backends"
+                d="M 180 478 L 180 556" stroke="var(--accent)" marker-end="url(#arr-green)"/>
+          <!-- 12: Sync Ops -> Privilege Escalation (pkexec / makepkg / flatpak) -->
+          <path class="svg-edge flow-dash" data-flows="ops" data-nodes="sync_cmds,os_priv"
+                d="M 62 308 L 62 504 L 460 504 L 460 556" stroke="var(--red)" marker-end="url(#arr-red)"/>
+          <!-- 13: Core Settings -> XDG Config Files -->
+          <path class="svg-edge flow-dash" data-flows="settings" data-nodes="core_settings,os_fs"
+                d="M 468 478 L 468 510 L 726 510 L 726 556" stroke="var(--violet)" marker-end="url(#arr-violet)"/>
+          <!-- 14: Core Safety/AppImage -> OS FS & Opener -->
+          <path class="svg-edge flow-dash" data-flows="async,ops" data-nodes="core_safety,os_fs"
+                d="M 780 478 L 780 556" stroke="var(--violet)" marker-end="url(#arr-violet)"/>
+
+          <!-- Edge Callout Pills -->
+          <g class="svg-edge-lbl" data-flows="search,ops,settings,boot">
+            <rect x="258" y="150" width="124" height="19" rx="9.5" fill="var(--card)" stroke="var(--accent)" stroke-width="1"/>
+            <text x="320" y="163" text-anchor="middle" fill="var(--accent)" font-family="var(--font-mono)" font-size="9.1" font-weight="700">1 &middot; Channel + Sync</text>
+          </g>
+          <g class="svg-edge-lbl" data-flows="async">
+            <rect x="498" y="160" width="122" height="19" rx="9.5" fill="var(--card)" stroke="var(--sky)" stroke-width="1"/>
+            <text x="559" y="173" text-anchor="middle" fill="var(--sky)" font-family="var(--font-mono)" font-size="9.1" font-weight="700">2 &middot; spawn_blocking</text>
+          </g>
+          <g class="svg-edge-lbl" data-flows="boot,settings">
+            <rect x="774" y="160" width="116" height="19" rx="9.5" fill="var(--card)" stroke="var(--amber)" stroke-width="1"/>
+            <text x="832" y="173" text-anchor="middle" fill="var(--amber)" font-family="var(--font-mono)" font-size="9.1" font-weight="700">3 &middot; D1 + Reveal</text>
+          </g>
+          <g class="svg-edge-lbl" data-flows="ops">
+            <rect x="196" y="494" width="146" height="19" rx="9.5" fill="var(--card)" stroke="var(--red)" stroke-width="1"/>
+            <text x="269" y="507" text-anchor="middle" fill="var(--red)" font-family="var(--font-mono)" font-size="9.1" font-weight="700">4 &middot; pkexec / makepkg</text>
+          </g>
+
+          <!-- ===== TIER 1 NODES ===== -->
+          <g class="svg-node selected" data-node="ui_shell" data-flows="search,ops,async,settings,boot" tabindex="0" role="button" aria-label="Inspect UI Shell and Screens">
+            <rect class="node-bg" x="36" y="48" width="296" height="88" rx="10"/>
+            <rect x="36" y="48" width="5" height="88" rx="2.5" fill="var(--accent)"/>
+            <text class="n-title" x="54" y="71">UI Shell &amp; Workspace Views</text>
+            <text class="n-sub" x="54" y="89">App.tsx &middot; h-12 Header &middot; Ctrl+K Palette</text>
+            <text class="n-sub" x="54" y="105">Search &middot; Updates &middot; News &middot; AppImage &middot; Settings</text>
+            <text class="n-badge" x="54" y="124" fill="var(--accent)">97.6 KB gzip JS &middot; 0 ESLint warnings</text>
+          </g>
+
+          <g class="svg-node" data-node="ipc_facade" data-flows="search,ops,async,settings,boot" tabindex="0" role="button" aria-label="Inspect IPC Facade and Mock Gateway">
+            <rect class="node-bg" x="368" y="48" width="240" height="88" rx="10"/>
+            <rect x="368" y="48" width="5" height="88" rx="2.5" fill="var(--sky)"/>
+            <text class="n-title" x="386" y="71">IPC Facade &amp; Gateways</text>
+            <text class="n-sub" x="386" y="89">src/lib/ipc.ts (single import seam)</text>
+            <text class="n-sub" x="386" y="105">tauriGateway.ts vs mockIpc.ts (E2E)</text>
+            <text class="n-badge" x="386" y="124" fill="var(--sky)">Mock tree-shaken in prod</text>
+          </g>
+
+          <g class="svg-node" data-node="csp_boot" data-flows="boot,settings" tabindex="0" role="button" aria-label="Inspect CSP Sandbox and Splash Window">
+            <rect class="node-bg" x="634" y="48" width="252" height="88" rx="10"/>
+            <rect x="634" y="48" width="5" height="88" rx="2.5" fill="var(--amber)"/>
+            <text class="n-title" x="652" y="71">CSP Sandbox &amp; Splash</text>
+            <text class="n-sub" x="652" y="89">index.html bootstrap + splash (0 JS)</text>
+            <text class="n-sub" x="652" y="105">4 SHA-256 hashes &middot; least-priv cap</text>
+            <text class="n-badge" x="652" y="124" fill="var(--amber)">~0.2s splash &rarr; ~1.1s interactive</text>
+          </g>
+
+          <!-- ===== TIER 2 NODES ===== -->
+          <g class="svg-node" data-node="sync_cmds" data-flows="search,ops,settings,boot" tabindex="0" role="button" aria-label="Inspect Fast Sync and Dispatch Commands">
+            <rect class="node-bg" x="36" y="216" width="290" height="92" rx="10"/>
+            <rect x="36" y="216" width="5" height="92" rx="2.5" fill="var(--accent)"/>
+            <text class="n-title" x="54" y="239">Fast Sync &amp; Dispatch (14)</text>
+            <text class="n-sub" x="54" y="257">search &middot; run_op &middot; cancel_* &middot; open_package_url</text>
+            <text class="n-sub" x="54" y="273">settings::* (3) &middot; get_config_flags &middot; boot</text>
+            <text class="n-badge" x="54" y="294" fill="var(--accent)">Sub-ms or spawns workers &middot; Channel&lt;T&gt;</text>
+          </g>
+
+          <g class="svg-node" data-node="async_cmds" data-flows="async,ops" tabindex="0" role="button" aria-label="Inspect Async Blocking Pool Commands">
+            <rect class="node-bg" x="358" y="216" width="268" height="92" rx="10"/>
+            <rect x="358" y="216" width="5" height="92" rx="2.5" fill="var(--sky)"/>
+            <text class="n-title" x="376" y="239">Async Blocking Pool (9)</text>
+            <text class="n-sub" x="376" y="257">get_updates(force?) &middot; get_news &middot; get_stats</text>
+            <text class="n-sub" x="376" y="273">package_info &middot; get_pkgbuild &middot; appimage_* (4)</text>
+            <text class="n-badge" x="376" y="294" fill="var(--sky)">spawn_blocking &middot; command_context.rs gate</text>
+          </g>
+
+          <g class="svg-node" data-node="lifecycle" data-flows="boot,settings" tabindex="0" role="button" aria-label="Inspect Boot, Tray, Smoke and Telemetry">
+            <rect class="node-bg" x="646" y="216" width="240" height="92" rx="10"/>
+            <rect x="646" y="216" width="5" height="92" rx="2.5" fill="var(--amber)"/>
+            <text class="n-title" x="664" y="239">Boot, Tray &amp; Smoke</text>
+            <text class="n-sub" x="664" y="257">setup_tray (catch_unwind) &middot; 5s reveal</text>
+            <text class="n-sub" x="664" y="273">SmokeGuest (0/3/4) &middot; boot prune</text>
+            <text class="n-badge" x="664" y="294" fill="var(--amber)">Never crashes without libayatana</text>
+          </g>
+
+          <!-- ===== TIER 3 NODES ===== -->
+          <g class="svg-node" data-node="core_search" data-flows="search,async" tabindex="0" role="button" aria-label="Inspect Core Search, Updates and Stats">
+            <rect class="node-bg" x="36" y="390" width="274" height="88" rx="10"/>
+            <rect x="36" y="390" width="5" height="88" rx="2.5" fill="var(--accent)"/>
+            <text class="n-title" x="54" y="413">Search, Updates &amp; Stats</text>
+            <text class="n-sub" x="54" y="431">libalpm + AUR RPC v5 warm + AppStream</text>
+            <text class="n-sub" x="54" y="447">5-min single-flight AUR memo &middot; fail-open</text>
+            <text class="n-badge" x="54" y="466" fill="var(--accent)">Repo &rarr; AUR &rarr; Flatpak staged parity</text>
+          </g>
+
+          <g class="svg-node" data-node="core_settings" data-flows="settings,boot" tabindex="0" role="button" aria-label="Inspect Core Settings Engine">
+            <rect class="node-bg" x="342" y="390" width="256" height="88" rx="10"/>
+            <rect x="342" y="390" width="5" height="88" rx="2.5" fill="var(--violet)"/>
+            <text class="n-title" x="360" y="413">Settings Engine (79 Keys)</text>
+            <text class="n-sub" x="360" y="431">catalog.rs &middot; defaults &lt; user &lt; project</text>
+            <text class="n-sub" x="360" y="447">Comment-preserving atomic line writer</text>
+            <text class="n-badge" x="360" y="466" fill="var(--violet)">theme.preset &middot; docs/settings.md gated</text>
+          </g>
+
+          <g class="svg-node" data-node="core_safety" data-flows="async,ops,settings" tabindex="0" role="button" aria-label="Inspect Safety Gates and AppImage Service">
+            <rect class="node-bg" x="630" y="390" width="256" height="88" rx="10"/>
+            <rect x="630" y="390" width="5" height="88" rx="2.5" fill="var(--violet)"/>
+            <text class="n-title" x="648" y="413">Safety &amp; AppImage Service</text>
+            <text class="n-sub" x="648" y="431">safety::url (33 cases) &middot; DirBuilder(0o700)</text>
+            <text class="n-sub" x="648" y="447">AppImage ELF + unsquashfs -lls/-cat</text>
+            <text class="n-badge" x="648" y="466" fill="var(--violet)">Zero-exec inspect &middot; flock manifest</text>
+          </g>
+
+          <!-- ===== TIER 4 NODES ===== -->
+          <g class="svg-node" data-node="os_backends" data-flows="search,async" tabindex="0" role="button" aria-label="Inspect Local DBs and Remote APIs">
+            <rect class="node-bg" x="36" y="558" width="274" height="80" rx="10"/>
+            <rect x="36" y="558" width="5" height="80" rx="2.5" fill="var(--sky)"/>
+            <text class="n-title" x="54" y="581">Local DBs &amp; Remote Feeds</text>
+            <text class="n-sub" x="54" y="599">/var/lib/pacman (libalpm) &middot; AppStream XML</text>
+            <text class="n-sub" x="54" y="615">AUR RPC v5 &middot; Arch News RSS &middot; AUR git</text>
+          </g>
+
+          <g class="svg-node" data-node="os_priv" data-flows="ops" tabindex="0" role="button" aria-label="Inspect Privilege Escalation and Package Transactions">
+            <rect class="node-bg" x="342" y="558" width="256" height="80" rx="10"/>
+            <rect x="342" y="558" width="5" height="80" rx="2.5" fill="var(--red)"/>
+            <text class="n-title" x="360" y="581">Privilege &amp; Transactions</text>
+            <text class="n-sub" x="360" y="599">pkexec pacman / paccache (polkit UI)</text>
+            <text class="n-sub" x="360" y="615">Unpriv makepkg -srf &middot; User flatpak</text>
+          </g>
+
+          <g class="svg-node" data-node="os_fs" data-flows="settings,async,ops" tabindex="0" role="button" aria-label="Inspect XDG Storage and OS Browser Opener">
+            <rect class="node-bg" x="630" y="558" width="256" height="80" rx="10"/>
+            <rect x="630" y="558" width="5" height="80" rx="2.5" fill="var(--violet)"/>
+            <text class="n-title" x="648" y="581">User XDG &amp; OS Opener</text>
+            <text class="n-sub" x="648" y="599">~/.config/pakmap &middot; ~/.cache/pakmap</text>
+            <text class="n-sub" x="648" y="615">AppImage 0700 store &middot; xdg-open browser</text>
+          </g>
+        </svg>
+      </div>
+
+      <!-- LIVE NODE INSPECTOR -->
+      <aside class="card inspector" id="inspector" aria-live="polite">
+        <!-- Populated by JS -->
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ SECTION 2: 23-COMMAND IPC EXPLORER ============ -->
+  <section id="ipc" aria-labelledby="h-ipc">
+    <div class="sec-head">
+      <div>
+        <div class="sec-num">02 &middot; IPC Contract Explorer</div>
+        <h2 id="h-ipc">All 23 Registered Tauri Commands</h2>
+      </div>
+      <div class="sec-note">
+        Every command in <code>generate_handler![]</code> is deliberately crate-private (rustc &ge; 1.99 E0255 macro rule).
+        Heavy I/O commands are drift-gated onto <code>spawn_blocking</code> by <code>gui/src-tauri/tests/command_context.rs</code>.
+      </div>
+    </div>
+
+    <div class="controls-bar">
+      <div class="pill-bar" id="cmdFilters" role="group" aria-label="Filter IPC commands">
+        <button type="button" class="pill" data-cat="all" aria-pressed="true">All (23)</button>
+        <button type="button" class="pill" data-cat="sync" aria-pressed="false">Sync / Fast (14)</button>
+        <button type="button" class="pill" data-cat="async" aria-pressed="false">Async Blocking (9)</button>
+        <button type="button" class="pill" data-cat="search" aria-pressed="false">Search &amp; Info</button>
+        <button type="button" class="pill" data-cat="ops" aria-pressed="false">Ops &amp; Updates</button>
+        <button type="button" class="pill" data-cat="settings" aria-pressed="false">Settings</button>
+        <button type="button" class="pill" data-cat="appimage" aria-pressed="false">AppImage</button>
+        <button type="button" class="pill" data-cat="boot" aria-pressed="false">Boot &amp; Desktop</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <input id="cmdSearch" class="search-input" type="search" placeholder="Filter commands, args, or notes..." aria-label="Filter IPC commands">
+        <span class="count-note" id="cmdCount">23 / 23</span>
+      </div>
+    </div>
+
+    <div class="card tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Command</th>
+            <th>Context</th>
+            <th>Request Payload</th>
+            <th>Return / Stream</th>
+            <th>Contract Notes</th>
+          </tr>
+        </thead>
+        <tbody id="cmdBody"></tbody>
+      </table>
+    </div>
+
+    <!-- Wire Schema Tabs -->
+    <div class="card schema-box">
+      <div class="schema-tabs" role="tablist" aria-label="Wire JSON payload schemas">
+        <button type="button" class="schema-tab" role="tab" data-schema="search" aria-selected="true">SearchEvent</button>
+        <button type="button" class="schema-tab" role="tab" data-schema="opreq" aria-selected="false">OpRequest (9 kinds)</button>
+        <button type="button" class="schema-tab" role="tab" data-schema="opmsg" aria-selected="false">OpMessage</button>
+        <button type="button" class="schema-tab" role="tab" data-schema="pkgbuild" aria-selected="false">PkgbuildResult</button>
+        <button type="button" class="schema-tab" role="tab" data-schema="error" aria-selected="false">GuiError Envelope</button>
+      </div>
+      <pre class="schema-pre"><code id="schemaCode"></code></pre>
+    </div>
+  </section>
+
+  <!-- ============ SECTION 3: FAILURE MATRIX & SMOKE CONTRACT ============ -->
+  <section id="failures" aria-labelledby="h-failures">
+    <div class="sec-head">
+      <div>
+        <div class="sec-num">03 &middot; Resilience &amp; Diagnostics</div>
+        <h2 id="h-failures">Classified Failure Matrix &amp; Boot Smoke Contract</h2>
+      </div>
+      <div class="pill-bar" id="errFilters" role="group" aria-label="Filter failure codes">
+        <button type="button" class="pill" data-ecat="all" aria-pressed="true">All (25)</button>
+        <button type="button" class="pill" data-ecat="priv" aria-pressed="false">Privilege &amp; Ops</button>
+        <button type="button" class="pill" data-ecat="net" aria-pressed="false">Network &amp; AUR</button>
+        <button type="button" class="pill" data-ecat="safety" aria-pressed="false">URL &amp; Safety</button>
+        <button type="button" class="pill" data-ecat="appimage" aria-pressed="false">AppImage</button>
+        <button type="button" class="pill" data-ecat="worker" aria-pressed="false">Workers &amp; DB</button>
+      </div>
+    </div>
+
+    <div class="fail-grid">
+      <div class="card tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Error Code</th>
+              <th>Trigger</th>
+              <th>Actionable Card Hint</th>
+            </tr>
+          </thead>
+          <tbody id="errBody"></tbody>
+        </table>
+      </div>
+
+      <aside class="card smoke-card">
+        <h3>Boot Smoke Contract</h3>
+        <p>
+          Headless CI (<code>ci.yml</code> tray-less canary &amp; <code>release.yml</code> tray-on canary) verifies that
+          the shipped binary embeds <code>dist/</code> via <code>--features tauri/custom-protocol</code>, passes CSP,
+          and completes its first mount IPC (<code>get_config_flags</code>) within budget.
+        </p>
+
+        <div class="exit-row">
+          <span class="exit-code t-sync">exit 0</span>
+          <div>
+            <strong>Boot &amp; IPC verified</strong>
+            <div style="font-size:12px;color:var(--muted)">WebView loaded embedded bundle, passed strict CSP, and issued <code>get_config_flags</code> inside budget.</div>
+          </div>
+        </div>
+        <div class="exit-row">
+          <span class="exit-code t-err">exit 3</span>
+          <div>
+            <strong>No IPC received (devUrl / CSP block)</strong>
+            <div style="font-size:12px;color:var(--muted)">WebView never mounted the app — catches missing <code>tauri/custom-protocol</code> or broken SHA-256 CSP hashes.</div>
+          </div>
+        </div>
+        <div class="exit-row">
+          <span class="exit-code t-warn">exit 4</span>
+          <div>
+            <strong>Cold-start budget exceeded</strong>
+            <div style="font-size:12px;color:var(--muted)">First IPC arrived later than <code>PAKMAP_GUI_FPBUDGET_MS</code> (3,000 ms enforced in <code>release.yml</code>).</div>
+          </div>
+        </div>
+
+        <div class="cmd-copy">
+          <code id="smokeCmd">xvfb-run -a dbus-run-session -- env PAKMAP_GUI_SMOKE_MS=9000 PAKMAP_GUI_FPBUDGET_MS=3000 ./target/release/pakmap-gui</code>
+          <button type="button" class="copy-btn" id="copySmokeBtn">Copy</button>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ SECTION 4: BUDGETS & SECURITY ============ -->
+  <section id="budgets" aria-labelledby="h-budgets">
+    <div class="sec-head">
+      <div>
+        <div class="sec-num">04 &middot; Budgets &amp; Security Invariants</div>
+        <h2 id="h-budgets">Hard Gates &amp; Defense-in-Depth Architecture</h2>
+      </div>
+    </div>
+
+    <div class="two-col" style="margin-bottom: 16px;">
+      <div class="card panel">
+        <h3>Release Size &amp; Bundle Telemetry (v0.13.0)</h3>
+        <div class="meter">
+          <div class="meter-top">
+            <strong>GUI Release Binary (<code>pakmap-gui</code>)</strong>
+            <span class="num c-green">10,376,744 B / 10,500,000 B</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill" style="width:98.8%;background:var(--accent)"></div></div>
+          <div class="meter-meta">123,256 B headroom under CI gate (raised 10M &rarr; 10.5M in v0.10.0). Fat <code>lto = true</code> is load-bearing (thin LTO = 12.07 MB, +21%).</div>
+        </div>
+
+        <div class="meter">
+          <div class="meter-top">
+            <strong>CLI + TUI Release Binary (<code>pakmap</code>)</strong>
+            <span class="num c-sky">7,024,624 B (6.70 MB)</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill" style="width:66.9%;background:var(--sky)"></div></div>
+          <div class="meter-meta"><code>opt-level = "z"</code>, <code>codegen-units = 1</code>, <code>strip = true</code>, vendored static <code>aws-lc-sys</code> (<code>AWS_LC_SYS_USE_SYSTEM=0</code>).</div>
+        </div>
+
+        <div class="meter">
+          <div class="meter-top">
+            <strong>Embedded Frontend Bundle (<code>gui/dist/assets</code>)</strong>
+            <span class="num c-violet">97.63 KB JS + 6.94 KB CSS (gzip)</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill" style="width:36%;background:var(--violet)"></div></div>
+          <div class="meter-meta">Raw 336.5 KB JS / 35.7 KB CSS. Zero web-font downloads (system dual-font stack); <code>mockIpc.ts</code> tree-shaken.</div>
+        </div>
+      </div>
+
+      <div class="card panel">
+        <h3>Startup &amp; Runtime Latency Budgets</h3>
+        <div class="meter">
+          <div class="meter-top">
+            <strong>Splash Paint (zero-JS borderless window)</strong>
+            <span class="num c-accent c-green">~200 ms</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill" style="width:7%;background:var(--accent)"></div></div>
+          <div class="meter-meta"><code>public/splash.html</code> carries zero scripts (CSP-safe by construction). 5 s Rust fallback guarantees main window always reveals.</div>
+        </div>
+
+        <div class="meter">
+          <div class="meter-top">
+            <strong>First Interactive Paint &amp; Mount IPC</strong>
+            <span class="num c-sky">~1,100 ms / 3,000 ms gate</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill" style="width:37%;background:var(--sky)"></div></div>
+          <div class="meter-meta">Dominated by WebKitGTK init. Release CI enforces <code>PAKMAP_GUI_FPBUDGET_MS=3000</code> (~2.7&times; headroom). Steady RSS ~141 MB.</div>
+        </div>
+
+        <div class="meter">
+          <div class="meter-top">
+            <strong>Staged Search First Leg (Repo / Flatpak / AUR)</strong>
+            <span class="num c-violet">~150&ndash;490 ms</span>
+          </div>
+          <div class="meter-track"><div class="meter-fill" style="width:24%;background:var(--violet)"></div></div>
+          <div class="meter-meta">Repo paints first; detached AUR HEAD warm-up overlaps TLS+DNS; Flatpak reads local AppStream XML directly (~147 ms vs 3.4 s spawn).</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="three-col">
+      <div class="card sec-card">
+        <span class="sec-k c-red">Privilege Boundary</span>
+        <h4>Never Root &middot; Polkit Escalation</h4>
+        <p>GUI runs strictly unprivileged. Pacman/paccache invoke <code>pkexec</code> (polkit dialog replaces TTY prompt with <code>--noconfirm</code>). AUR builds run unprivileged via <code>makepkg -srf</code>; Flatpak runs user-scope. Cancellation honors phase boundaries only — never kills pacman mid-transaction.</p>
+      </div>
+
+      <div class="card sec-card">
+        <span class="sec-k c-amber">Content Security Policy</span>
+        <h4>4 Exact SHA-256 Script Hashes</h4>
+        <p><code>default-src 'self'</code>; <code>script-src 'self'</code> plus 4 exact SHA-256 hashes (the <code>index.html</code> pre-paint theme bootstrap + 3 D1 <code>[gui] theme</code> override scripts). <code>object-src</code>, <code>form-action</code>, <code>base-uri</code>, and <code>frame-src</code> locked to <code>'none'</code>.</p>
+      </div>
+
+      <div class="card sec-card">
+        <span class="sec-k c-sky">URL &amp; Opener Gate</span>
+        <h4>Single Rust Validator + 33-Case Parity</h4>
+        <p>Capability grants only <code>opener:allow-open-url</code> (never <code>open-path</code>). Both package URLs and news links route through <code>open_package_url</code> &rarr; <code>validate_external_url</code> (HTTPS-only, no credentials/control chars, 2048 B cap). Shared <code>urlGateCases.json</code> pins Rust &harr; Vitest mock parity.</p>
+      </div>
+
+      <div class="card sec-card">
+        <span class="sec-k c-violet">AppImage Hardening</span>
+        <h4>Zero-Exec Inspect &amp; <code>flock</code> Manifest</h4>
+        <p>Never executes an AppImage. Computes Type-2 ELF squashfs offset via AppImageKit formula, inspects metadata via <code>unsquashfs -lls/-cat</code> (64 KiB/4 MiB caps, discards archive <code>Exec=</code>), stages under random <code>0600</code> name into <code>0700</code> store, requires SHA-256 on URL installs, and serializes writes via <code>flock</code>.</p>
+      </div>
+
+      <div class="card sec-card">
+        <span class="sec-k c-green">Filesystem &amp; Settings</span>
+        <h4>Umask-Safe Dirs &amp; Atomic Writes</h4>
+        <p><code>create_private_dir</code> uses <code>DirBuilder::mode(0o700)</code> (v0.13.0) so nested parents stay private under permissive umasks while pre-existing hostile parents fail closed. Settings edits preserve comments atomically via temp+fsync+rename with fingerprint conflict detection.</p>
+      </div>
+
+      <div class="card sec-card">
+        <span class="sec-k c-amber">Graceful Degradation</span>
+        <h4>Panic-Isolated Optional Subsystems</h4>
+        <p><code>setup_tray</code> wraps <code>libayatana-appindicator</code> in <code>catch_unwind</code> so headless or lib-less hosts degrade cleanly. <code>boot_maintenance</code> catches panics too. Updates/News/Stats worker panics degrade in place instead of rejecting the UI.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SECTION 5: VERIFICATION MATRIX ============ -->
+  <section id="testing" aria-labelledby="h-testing">
+    <div class="sec-head">
+      <div>
+        <div class="sec-num">05 &middot; Cross-Layer Verification</div>
+        <h2 id="h-testing">Testing Truth Table (v0.13.0)</h2>
+      </div>
+      <div class="sec-note">
+        Every gate runs offline and deterministically in CI (<code>PAKMAP_SKIP_LIVE=1</code> + scripted <code>mockIpc.ts</code>).
+      </div>
+    </div>
+
+    <div class="card tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Layer</th>
+            <th>Suite Size</th>
+            <th>Tooling &amp; Scope</th>
+            <th>Key Drift &amp; Contract Guards</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Core CLI &amp; Lib</strong></td>
+            <td class="num c-green">520 passed <span class="tag t-muted">+1 bench</span></td>
+            <td><code>PAKMAP_SKIP_LIVE=1 cargo test --locked</code></td>
+            <td>79-key settings catalog &harr; <code>docs/settings.md</code> drift gate, <code>theme.preset</code> default-only expansion, <code>DirBuilder(0o700)</code> umask test, AppImage 38-test audit, TUI golden hashes, 33-case URL fixture</td>
+          </tr>
+          <tr>
+            <td><strong>GUI Rust Crate</strong></td>
+            <td class="num c-sky">38 passed</td>
+            <td><code>cargo test -p pakmap-gui --locked</code></td>
+            <td><code>command_context.rs</code> async/sync execution-context lock, 25-code failure classifier, smoke exit <code>0/3/4</code> pure tests, settings DTO &amp; refusal envelopes, PKGBUILD caps, D1 theme script byte pins</td>
+          </tr>
+          <tr>
+            <td><strong>Frontend Unit</strong></td>
+            <td class="num c-violet">71 passed</td>
+            <td>Vitest (<code>isolate: false</code>, ~8 s)</td>
+            <td>Staged search protocol + sort/collapse helpers, <code>opsReducer</code> terminal-once &amp; 100-line ring, <code>useTheme</code> boot/follow, lossless PKGBUILD tokenizer, <code>urlGateCases.json</code> parity, Settings &amp; AppImage screens</td>
+          </tr>
+          <tr>
+            <td><strong>Playwright E2E</strong></td>
+            <td class="num c-amber">59 passed</td>
+            <td>7 spec files via <code>VITE_PAKMAP_MOCK_IPC=1</code></td>
+            <td>Staged search + sort + collapsible legs, <code>Ctrl+K</code> CommandPalette, Updates forced re-check + interactive orphans, Confirm &rarr; Progress &rarr; Cancel/Fail, Settings write/conflict, AppImage, Theme light/dark</td>
+          </tr>
+          <tr>
+            <td><strong>Accessibility</strong></td>
+            <td class="num c-green">13 scans (0 viol.)</td>
+            <td><code>@axe-core/playwright</code> (WCAG 2.1 A/AA)</td>
+            <td>10 dark states (incl. CommandPalette, Settings, AppImage, Dialogs, Error Banner) + 3 explicit light-scheme scans; strict focus trap &amp; <code>aria-activedescendant</code> verification</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <span><strong>pakmap v0.13.0</strong> &middot; Visual architecture companion to <code>docs/gui-architecture.md</code></span>
+    <span>Self-contained single HTML &middot; Zero CDN dependencies &middot; Works offline</span>
+  </footer>
+</main>
+
+<script>
+"use strict";
+
+/* ============================================================================
+   1. ARCHITECTURE NODE INSPECTOR DATA (grounded in v0.13.0 codebase)
+   ============================================================================ */
+var NODES = {
+  ui_shell: {
+    tier: "Tier 1 · Frontend WebView",
+    tierColor: "var(--accent)",
+    badge: "React 19 + Tailwind 4",
+    title: "UI Shell & Workspace Views",
+    summary: "Single-page desktop interface with unified h-12 header chrome, dual-font pairing (--font-sans + --font-mono), keyboard-first navigation (/, j/k, 1–4, Ctrl+K), and zero ESLint warnings.",
+    files: [
+      "gui/src/App.tsx",
+      "gui/src/components/CommandPalette.tsx",
+      "gui/src/components/StagedResults.tsx",
+      "gui/src/components/DetailPane.tsx",
+      "gui/src/components/UpdatesScreen.tsx",
+      "gui/src/components/SettingsScreen.tsx",
+      "gui/src/components/AppImageScreen.tsx",
+      "gui/src/components/OpsBanner.tsx"
+    ],
+    invariants: [
+      "<strong>Master-detail search:</strong> sticky collapsible source legs (Repo → AUR → Flatpak), segmented Sort (Relevance/Name/Votes/Popularity), and empty-query browsing for Installed/Orphans.",
+      "<strong>Single active op:</strong> <code>opsReducer</code> caps the journal ring at 100 lines with one-click Copy log and drops foreign/post-terminal events.",
+      "<strong>Zero raw Tauri imports:</strong> components import backend operations exclusively through <code>src/lib/ipc.ts</code>.",
+      "<strong>WCAG 2.1 AA verified:</strong> 13 axe scans across dark and light palettes, roving tablist, modal focus traps, and <code>prefers-reduced-motion</code> guards."
+    ]
+  },
+  ipc_facade: {
+    tier: "Tier 1 · IPC Boundary",
+    tierColor: "var(--sky)",
+    badge: "Dual Gateway Seam",
+    title: "IPC Facade & Mock Gateway",
+    summary: "Strict facade layer decoupling React hooks and screens from Tauri internals. Switches between the real Tauri bridge and a deterministic browser mock at compile time.",
+    files: [
+      "gui/src/lib/ipc.ts",
+      "gui/src/lib/tauriGateway.ts",
+      "gui/src/lib/mockIpc.ts",
+      "gui/src/lib/urlGateCases.json",
+      "gui/src/types.ts"
+    ],
+    invariants: [
+      "<strong>Zero prod overhead:</strong> <code>VITE_PAKMAP_MOCK_IPC=1</code> selects <code>mockIpc.ts</code> for dev/Playwright E2E; Vite constant-folds it to <code>false</code> and tree-shakes the mock from release builds.",
+      "<strong>Client generation guard:</strong> <code>useSearch</code> binds a monotonic client ID into each channel sink so out-of-order IPC events never mix search generations.",
+      "<strong>Fixture-pinned parity:</strong> <code>urlGateCases.json</code> (33 cases) is shared by Rust unit tests (<code>include_str!</code>) and Vitest mock tests so E2E enforces the real URL validator."
+    ]
+  },
+  csp_boot: {
+    tier: "Tier 1 · Sandbox & First Paint",
+    tierColor: "var(--amber)",
+    badge: "Strict CSP + Splash",
+    title: "CSP Sandbox & Splash Window",
+    summary: "Eliminates dark/light flash and blank WebKitGTK startup screens while locking down script execution with exact SHA-256 hashes.",
+    files: [
+      "gui/src-tauri/tauri.conf.json",
+      "gui/src-tauri/capabilities/default.json",
+      "gui/index.html",
+      "gui/public/splash.html"
+    ],
+    invariants: [
+      "<strong>4 exact script hashes:</strong> <code>tauri.conf.json</code> allowlists the inline <code>index.html</code> theme bootstrap plus the 3 D1 <code>window.__PAKMAP_THEME_OVERRIDE</code> scripts (<code>system|light|dark</code>).",
+      "<strong>Zero-script splash:</strong> 320×200 borderless <code>splash.html</code> uses pure CSS and paints in ~0.2 s while main boots hidden (<code>visible: false</code>).",
+      "<strong>Least-privilege capability:</strong> grants only <code>core:default</code> and <code>opener:allow-open-url</code> — never filesystem <code>open-path</code>."
+    ]
+  },
+  sync_cmds: {
+    tier: "Tier 2 · Tauri Backend (Main Thread)",
+    tierColor: "var(--accent)",
+    badge: "14 Sync Commands",
+    title: "Fast Sync & Dispatch Commands",
+    summary: "Sub-millisecond local reads, settings mutations, URL validation, and worker dispatchers that return immediately (generation ID or op ID) while streaming results over Tauri Channels.",
+    files: [
+      "gui/src-tauri/src/lib.rs",
+      "gui/src-tauri/src/ops.rs",
+      "gui/src-tauri/src/settings.rs"
+    ],
+    invariants: [
+      "<strong>Crate-private rule:</strong> all <code>#[tauri::command]</code> functions stay non-<code>pub</code> to avoid the rustc &ge; 1.99 E0255 macro-export collision.",
+      "<strong>Generation guard:</strong> <code>search</code> bumps <code>AppState.active_search</code> (<code>Arc&lt;AtomicU64&gt;</code>); superseded worker threads drop sends incrementally.",
+      "<strong>Phase-boundary cancel:</strong> <code>cancel_operation</code> flips an atomic flag checked only between clone &rarr; build &rarr; install phases (never kills pacman mid-transaction).",
+      "<strong>Smoke probe:</strong> <code>get_config_flags</code> stamps the first-IPC elapsed time in <code>SmokeGuest</code>."
+    ]
+  },
+  async_cmds: {
+    tier: "Tier 2 · Tauri Backend (Worker Pool)",
+    tierColor: "var(--sky)",
+    badge: "9 Async Commands",
+    title: "Async Blocking Pool Commands",
+    summary: "All potentially slow localdb, network, git, Flatpak, or squashfs commands run as async fns that offload blocking work via tauri::async_runtime::spawn_blocking so the WebView never freezes.",
+    files: [
+      "gui/src-tauri/src/lib.rs",
+      "gui/src-tauri/src/pkgbuild.rs",
+      "gui/src-tauri/src/appimage.rs",
+      "gui/src-tauri/tests/command_context.rs"
+    ],
+    invariants: [
+      "<strong>Compile-time drift gate:</strong> <code>tests/command_context.rs</code> inspects source via <code>include_str!</code> to guarantee all 9 heavy commands stay <code>async fn</code> + <code>spawn_blocking</code>.",
+      "<strong>Forced update refresh (v0.13.0):</strong> <code>get_updates(force: Option&lt;bool&gt;)</code> invalidates the 5-min AUR memo before re-checking when <code>force == Some(true)</code>.",
+      "<strong>Panic resilience:</strong> worker join failures degrade in place (<code>repo_err</code>/<code>aur_err</code>, empty news, explicit zero stats, or <code>*_worker_failed</code>)."
+    ]
+  },
+  lifecycle: {
+    tier: "Tier 2 · Runtime & Telemetry",
+    tierColor: "var(--amber)",
+    badge: "Fail-Graceful Boot",
+    title: "Boot, Tray, Smoke & Telemetry",
+    summary: "Coordinates single-load config initialization, logging subscriber setup, launch-time clone cache maintenance, passive system tray updates, splash reveal, and headless smoke enforcement.",
+    files: [
+      "gui/src-tauri/src/lib.rs",
+      "gui/src-tauri/src/main.rs"
+    ],
+    invariants: [
+      "<strong>Tray-less survival:</strong> <code>setup_tray</code> wraps <code>libayatana-appindicator</code> in <code>catch_unwind</code>; headless or SNI-less environments log a warning and boot cleanly.",
+      "<strong>Event-driven tray badge:</strong> tooltip counts update passively from <code>get_updates</code> / <code>get_stats</code> — zero background polling threads.",
+      "<strong>Never-invisible window:</strong> 5-second fallback thread reveals main even if WebView JS never mounts.",
+      "<strong>Layered logging:</strong> <code>RUST_LOG</code> env &gt; <code>debug.log_level</code>; optional <code>debug.log_file</code> redirects tracing output off stdout."
+    ]
+  },
+  core_search: {
+    tier: "Tier 3 · Core Library",
+    tierColor: "var(--accent)",
+    badge: "pakmap::search + updates",
+    title: "Search, Updates & System Stats",
+    summary: "Shared core crate powering CLI, TUI, and GUI identically. Parallelizes repo, AUR, and Flatpak legs behind bounded timeouts and shared in-process caches.",
+    files: [
+      "src/search/repo.rs",
+      "src/search/aur.rs",
+      "src/sources/flatpak.rs",
+      "src/updates.rs",
+      "src/stats.rs"
+    ],
+    invariants: [
+      "<strong>Direct AppStream XML:</strong> Flatpak search parses local AppStream XML directly (~147 ms) instead of spawning <code>flatpak search</code> (~3.4 s), failing open to bounded spawn on .gz-only layouts.",
+      "<strong>AUR warm pool:</strong> detached one-shot HEAD request overlaps TLS+DNS with the repo leg (~320 ms steady AUR latency).",
+      "<strong>Single-flight 5-min memo:</strong> concurrent <code>get_updates</code> / <code>get_stats</code> share one AUR RPC fetch and report <code>aur_checked_at</code> + human-readable <code>aur_err</code>."
+    ]
+  },
+  core_settings: {
+    tier: "Tier 3 · Core Library",
+    tierColor: "var(--violet)",
+    badge: "79-Key Single Source",
+    title: "Unified Settings Engine",
+    summary: "One typed catalog drives CLI (pakmap config), TUI (S modal), GUI (SettingsScreen), and generated reference docs/settings.md with zero schema duplication.",
+    files: [
+      "src/settings/catalog.rs",
+      "src/settings/mod.rs",
+      "src/settings/scanner.rs",
+      "src/settings/write.rs",
+      "docs/settings.md"
+    ],
+    invariants: [
+      "<strong>Layered precedence:</strong> built-in defaults &lt; user file &lt; trusted project file (<code>PAKMAP_TRUST_PROJECT</code>); untrusted project files never shadow.",
+      "<strong>Comment-preserving atomic writer:</strong> lexical line surgery edits only the target line, preserves comments/indentation/EOL, guards concurrent edits with a file fingerprint, and commits via temp+fsync+rename.",
+      "<strong>v0.13.0 <code>theme.preset</code>:</strong> 79th catalog key (<code>default | high-contrast</code>) expands only keys still at their default so explicit overrides always win."
+    ]
+  },
+  core_safety: {
+    tier: "Tier 3 · Core Library",
+    tierColor: "var(--violet)",
+    badge: "Shared Safety Gates",
+    title: "Safety Gates & AppImage Service",
+    summary: "Centralized security validation shared by all three interfaces: external URL policy, umask-safe private directory creation, text sanitization, and zero-execution AppImage integration.",
+    files: [
+      "src/safety/url.rs",
+      "src/safety/fs.rs",
+      "src/appimage/elf.rs",
+      "src/appimage/extract.rs",
+      "src/appimage/store.rs",
+      "src/appimage/download.rs"
+    ],
+    invariants: [
+      "<strong>Umask-safe private dirs (v0.13.0):</strong> <code>create_private_dir</code> uses <code>DirBuilder::recursive(true).mode(0o700)</code> so newly created intermediates stay private even under <code>umask 0000</code>.",
+      "<strong>AppImage ELF + unsquashfs:</strong> validates Type-2 ELF squashfs offset, reads metadata via <code>unsquashfs -lls/-cat</code> without disk extraction, discards archive <code>Exec=</code>, and requires SHA-256 on URL installs.",
+      "<strong>Redirect re-validation:</strong> every HTTPS hop (max 5) re-checks scheme and blocks loopback/private/link-local SSRF targets."
+    ]
+  },
+  os_backends: {
+    tier: "Tier 4 · OS & Network",
+    tierColor: "var(--sky)",
+    badge: "Read-Only Probes",
+    title: "Local Databases & Remote Feeds",
+    summary: "Read-only package metadata sources queried via libalpm, direct filesystem indexes, and bounded rustls HTTPS clients.",
+    files: [
+      "/var/lib/pacman/local",
+      "/var/lib/pacman/sync",
+      "https://aur.archlinux.org/rpc/v5",
+      "https://archlinux.org/feeds/news/"
+    ],
+    invariants: [
+      "<strong>Bounded subprocesses:</strong> every non-interactive probe (<code>pacman -Ss</code>, <code>git fetch/clone</code>, <code>flatpak remote-info</code>) runs under hard timeouts and reaps hung children.",
+      "<strong>Fail-open legs:</strong> an unreachable AUR mirror or missing Flatpak binary degrades only its own leg while keeping Repo results visible.",
+      "<strong>Bounded payloads:</strong> PKGBUILD display caps at 256 KiB; git diffs cap at 8,000 chars; news RSS fetch caps at 10 s."
+    ]
+  },
+  os_priv: {
+    tier: "Tier 4 · Privilege Boundary",
+    tierColor: "var(--red)",
+    badge: "Polkit / Unprivileged",
+    title: "Privilege Escalation & Transactions",
+    summary: "Strict separation between the unprivileged GUI process and system-modifying package transactions.",
+    files: [
+      "/usr/bin/pkexec",
+      "/usr/bin/pacman",
+      "/usr/bin/paccache",
+      "/usr/bin/makepkg",
+      "/usr/bin/flatpak"
+    ],
+    invariants: [
+      "<strong>Pacman via pkexec:</strong> polkit handles native desktop authentication; pacman runs <code>--noconfirm</code> because no TTY exists.",
+      "<strong>AUR 3-phase pipeline:</strong> bounded <code>git clone/pull</code> &rarr; unprivileged <code>makepkg -srf --noconfirm</code> &rarr; <code>pkexec pacman -U</code> on globbed <code>*.pkg.tar.{zst,xz,gz}</code> artifacts.",
+      "<strong>Post-op cache honesty:</strong> mutating ops immediately invalidate the 5-min AUR memo and 60 s Flatpak inventory cache."
+    ]
+  },
+  os_fs: {
+    tier: "Tier 4 · User Storage & Opener",
+    tierColor: "var(--violet)",
+    badge: "User-Owned XDG",
+    title: "XDG Storage & External Browser",
+    summary: "User-scoped configuration, clone caches, AppImage store, and isolated external URL launch.",
+    files: [
+      "$XDG_CONFIG_HOME/pakmap/config.toml",
+      "$XDG_CACHE_HOME/pakmap/",
+      "$XDG_DATA_HOME/pakmap/appimages.json",
+      "$XDG_DATA_HOME/pakmap/last-clone-prune.stamp"
+    ],
+    invariants: [
+      "<strong>Prune stamp outside cache:</strong> launch-time clone maintenance stores its timestamp under <code>$XDG_DATA_HOME</code> so cache deletion never clears the stamp.",
+      "<strong>Owner checks:</strong> cache and config writes refuse foreign-owned directories and symlink swaps (re-verified at delete time).",
+      "<strong>Browser isolation:</strong> external links open in the OS browser via <code>xdg-open</code> after Rust validation; the WebView never navigates to remote URLs."
+    ]
+  }
+};
+
+/* ============================================================================
+   2. ALL 23 REGISTERED TAURI COMMANDS (gui/src-tauri/src/lib.rs)
+   ============================================================================ */
+var COMMANDS = [
+  // Boot & Desktop
+  { name: "greet", ver: "v0.8.0", ctx: "sync", cat: "boot", args: "{ name: string }", ret: "string", note: "Minimal IPC liveness probe retained from Phase AB foundation." },
+  { name: "get_config_summary", ver: "v0.8.0", ctx: "sync", cat: "boot", args: "—", ret: "ConfigSummary", note: "Resolved-effective version, limit, source, timeout, flatpak_enabled, custom_aur_rpc, clamped debounce_ms (50..=5000)." },
+  { name: "get_config_flags", ver: "v0.8.0", ctx: "sync", cat: "boot", args: "—", ret: "{ readonly, flatpak_enabled }", note: "Disables mutating UI upfront AND stamps SmokeGuest first-IPC latency for boot smoke exit 0/3/4." },
+  { name: "main_window_ready", ver: "v0.9.1", ctx: "sync", cat: "boot", args: "—", ret: "()", note: "Mount-time reveal: shows & focuses main window, closes splash.html. Backed by 5 s Rust fallback." },
+  { name: "maintenance_note", ver: "v0.11.0", ctx: "sync", cat: "boot", args: "—", ret: "string | null", note: "One-shot read of launch-time AUR clone-cache prune note; cleared by first live search in StatusStripe." },
+  { name: "open_package_url", ver: "v0.9.0", ctx: "sync", cat: "boot", args: "{ name, url }", ret: "() | GuiError", note: "Sole external-URL seam (homepages + news). Runs safety::url validator + logs {name, host} only." },
+
+  // Search & Info
+  { name: "search", ver: "v0.8.0", ctx: "sync", cat: "search", args: "{ query, filters, onEvent: Channel<SearchEvent> }", ret: "u64 (generation)", note: "Spawns detached Repo/AUR/Flatpak workers + AUR warm-up; streams staged results behind active_search guard. v0.13.0 permits empty query for local installed/orphans browsing." },
+  { name: "cancel_search", ver: "v0.8.0", ctx: "sync", cat: "search", args: "—", ret: "u64 (new generation)", note: "Bumps active_search generation counter so superseded worker sends drop immediately." },
+  { name: "package_info", ver: "v0.8.0", ctx: "async", cat: "search", args: "{ name: string }", ret: "PackageDto", note: "Offloaded to spawn_blocking (cold libalpm localdb init ~0.9 s). Enriches installed rows with deps/required_by/reason." },
+  { name: "get_pkgbuild", ver: "v0.9.0", ctx: "async", cat: "search", args: "{ name, fetch: bool | null }", ret: "PkgbuildResult", note: "Cache-first PKGBUILD reader (256 KiB cap, 8k offline diff). Explicit fetch=true runs bounded 60 s git clone/pull fail-open." },
+
+  // Operations, Updates, News, Stats
+  { name: "run_op", ver: "v0.8.0", ctx: "sync", cat: "ops", args: "{ op: OpRequest, onEvent: Channel<OpMessage> }", ret: "u64 (op_id)", note: "Dispatches detached worker for 9 op kinds (install/remove/upgrade/refresh/clean). clean omits keep to use behavior.clean_keep." },
+  { name: "cancel_operation", ver: "v0.8.0", ctx: "sync", cat: "ops", args: "{ opId: u64 }", ret: "bool", note: "Sets per-op AtomicBool cancel flag honored at phase boundaries only (never kills pacman mid-transaction)." },
+  { name: "drop_operation", ver: "v0.8.0", ctx: "sync", cat: "ops", args: "{ opId: u64 }", ret: "()", note: "Frees the cancel-flag entry from OpsState after the frontend dismisses the terminal OpsBanner." },
+  { name: "get_updates", ver: "v0.8.0", ctx: "async", cat: "ops", args: "{ force?: bool }", ret: "UpdatesResult", note: "Offloaded to spawn_blocking. Repo & AUR degrade independently (repo_err/aur_err); returns orphans list. v0.13.0 adds force=true memo bypass." },
+  { name: "get_news", ver: "v0.8.0", ctx: "async", cat: "ops", args: "—", ret: "NewsItemDto[]", note: "Offloaded to spawn_blocking (10 s RSS cap). Flags manual-intervention items with needs_action." },
+  { name: "get_stats", ver: "v0.8.0", ctx: "async", cat: "ops", args: "—", ret: "StatsDto", note: "Offloaded to spawn_blocking. Mirrors CLI --stats with human_bytes cache strings, aur_checked_at epoch, and passive tray tooltip update." },
+
+  // Settings Engine
+  { name: "settings::get_effective_config", ver: "v0.10.0", ctx: "sync", cat: "settings", args: "—", ret: "EffectiveConfig", note: "Returns all 79 catalog rows resolved with value, default, origin(+path), clamp bounds, danger, apply mode, and file warnings." },
+  { name: "settings::set_config_entry", ver: "v0.10.0", ctx: "sync", cat: "settings", args: "{ key, value, target, create }", ret: "() | GuiError", note: "Writes through pakmap::settings::write (comment-preserving atomic surgery, owner/readonly/conflict guards)." },
+  { name: "settings::unset_config_entry", ver: "v0.10.0", ctx: "sync", cat: "settings", args: "{ key, target }", ret: "() | GuiError", note: "Removes key line (and emptied header) to restore default; missing user file is a safe no-op." },
+
+  // AppImage Integration
+  { name: "appimage::appimage_list", ver: "v0.11.1", ctx: "async", cat: "appimage", args: "—", ret: "AppImageEntry[]", note: "Offloaded to spawn_blocking. Reads and validates the atomic AppImage manifest." },
+  { name: "appimage::appimage_integrate", ver: "v0.11.1", ctx: "async", cat: "appimage", args: "{ path, name: string | null }", ret: "AppImageEntry", note: "Validates Type-2 ELF offset, inspects via unsquashfs -lls/-cat (zero exec), stages 0600→0700 + hashes exact bytes." },
+  { name: "appimage::appimage_install", ver: "v0.11.1", ctx: "async", cat: "appimage", args: "{ url, sha256, allowUnverified, name }", ret: "AppImageEntry", note: "Bounded HTTPS download (≤1 GiB, re-validated redirects, SSRF-blocked), mandatory SHA-256 unless explicitly unverified." },
+  { name: "appimage::appimage_remove", ver: "v0.11.1", ctx: "async", cat: "appimage", args: "{ id: string }", ret: "()", note: "Deletes only manifest-tracked files verified against entry ID under flock serialization." }
+];
+
+/* ============================================================================
+   3. WIRE SCHEMAS
+   ============================================================================ */
+var SCHEMAS = {
+  search: `// Channel<SearchEvent> — mirrors TUI SearchStage::{Repo, Aur, Flatpak, Done}
+{ "generation": 7, "stage": "repo",    "packages": [ /* PackageDto[] — paints first */ ] }
+{ "generation": 7, "stage": "aur",     "packages": [ /* PackageDto[] — votes, popularity, maintainer */ ] }
+{ "generation": 7, "stage": "flatpak", "packages": [ /* PackageDto[] — local AppStream XML */ ] }
+{ "generation": 7, "stage": "done",    "packages": [] }
+
+// Local mode (installed_only || orphans_only, empty query allowed in v0.13.0):
+{ "generation": 8, "stage": "done",    "packages": [ /* enriched localdb + orphan flags */ ] }`,
+
+  opreq: `// Tagged union over IPC — single run_op command covers all 9 mutating flows
+{ "kind": "install_repo",    "args": { "name": "ripgrep" } }
+{ "kind": "install_aur",     "args": { "name": "yay-bin" } }         // clone → makepkg → pkexec pacman -U
+{ "kind": "install_flatpak", "args": { "app_id": "org.mozilla.firefox" } } // user-scope, no sudo
+{ "kind": "remove",          "args": { "name": "ripgrep" } }
+{ "kind": "remove_flatpak",  "args": { "app_id": "org.mozilla.firefox" } }
+{ "kind": "remove_orphans",  "args": { "names": ["pkg-a", "pkg-b"] } }
+{ "kind": "upgrade",         "args": {} }                            // single-transaction system upgrade
+{ "kind": "refresh",         "args": {} }                            // pkexec pacman -Sy
+{ "kind": "clean",           "args": {} }                            // keep omitted → resolves behavior.clean_keep`,
+
+  opmsg: `// Channel<OpMessage> — honest phase + streamed line journal (100-line ring in opsReducer)
+{ "kind": "progress", "op_id": 12, "phase": "build", "line": "==> Making package: yay-bin..." }
+{ "kind": "progress", "op_id": 12, "phase": "install", "line": "installing yay-bin..." }
+
+// Exactly one terminal Done message per op_id:
+{ "kind": "done", "op_id": 12, "ok": true,  "exit_code": 0,   "error": null }
+{ "kind": "done", "op_id": 13, "ok": false, "exit_code": 255,
+  "error": { "code": "auth_dismissed", "message": "Authentication canceled", "hint": "Retry and approve the polkit prompt." } }`,
+
+  pkgbuild: `// get_pkgbuild(name, fetch: null | true) — display-only, HTML-escaped, zero build buttons
+{
+  "name": "yay-bin",
+  "source": "cache",         // "cache" | "fetched" | "none"
+  "content": "# Maintainer: ...\\npkgname=yay-bin\\n...",
+  "truncated": false,        // hard display cap = 256 KiB
+  "diff": null,              // offline local working-tree diff (8,000 char cap)
+  "fetch_ok": true           // fail-open: false still returns any cached copy
+}`,
+
+  error: `// Shared GuiError envelope — hints sourced from CLI src/error.rs (single source of truth)
+{
+  "code": "invalid_url",
+  "message": "Refused to open URL: unsupported scheme",
+  "hint": "Copy the URL manually if you trust the upstream source."
+}
+
+// Settings write refusals reuse the exact same envelope:
+// codes: readonly_mode | foreign_owner | conflict | unparseable | invalid_value | unknown_key`
+};
+
+/* ============================================================================
+   4. CLASSIFIED FAILURE MATRIX (25 codes from docs/gui-architecture.md)
+   ============================================================================ */
+var FAILURES = [
+  { code: "pkexec_missing", cat: "priv", trigger: "pkexec not found on PATH (pre-flight)", hint: "Install polkit and an active polkit authentication agent." },
+  { code: "auth_dismissed", cat: "priv", trigger: "pkexec reports disapproved / dismissed / not authorized", hint: "Retry and confirm the polkit authentication dialog." },
+  { code: "db_locked", cat: "priv", trigger: "pacman stderr contains 'database is locked'", hint: "Wait for the running pacman process or check stale db.lck." },
+  { code: "readonly_mode", cat: "priv", trigger: "behavior.readonly = true guard active", hint: "Explains how to disable readonly in config/settings." },
+  { code: "op_canceled", cat: "priv", trigger: "Cancel flag honored at a phase boundary", hint: "Canceled before the next phase — running transactions stay intact." },
+  { code: "unresolvable_deps", cat: "priv", trigger: "pacman reports 'could not satisfy dependencies'", hint: "Resolve or install the listed missing dependencies first." },
+  { code: "package_not_found", cat: "priv", trigger: "pacman reports 'target not found'", hint: "Check package spelling and enabled repository coverage." },
+  { code: "paccache_missing", cat: "priv", trigger: "paccache binary not installed", hint: "Install pacman-contrib to enable cache cleanup." },
+  { code: "flatpak_missing", cat: "priv", trigger: "flatpak binary not installed (pre-flight)", hint: "Install flatpak or disable behavior.flatpak_enabled." },
+  { code: "clone_prune_failed", cat: "priv", trigger: "AUR clone-dir prune errored (clean phase 2)", hint: "Check ~/.cache/pakmap ownership and permissions (user-scope)." },
+  { code: "op_failed", cat: "priv", trigger: "Unclassified non-zero exit code", hint: "Surfaces the last stderr line alongside the process exit code." },
+
+  { code: "network_failure", cat: "net", trigger: "Sync/download failures or timeouts", hint: "Check mirror connectivity and retry." },
+  { code: "aur_clone_failed", cat: "net", trigger: "git clone/pull failure (bounded 300 s)", hint: "Verify connectivity to aur.archlinux.org." },
+  { code: "aur_build_empty", cat: "net", trigger: "makepkg succeeded but emitted no *.pkg.tar.* artifact", hint: "Inspect the build journal for checksum or PKGBUILD errors." },
+
+  { code: "invalid_name", cat: "safety", trigger: "Empty or path-traversal package name (pre-flight)", hint: "Rejected before spawning any subprocess." },
+  { code: "invalid_url", cat: "safety", trigger: "URL failed validate_external_url (scheme/creds/ctrl/2KB)", hint: "Blocked by safety gate — copy the URL manually if trusted." },
+  { code: "open_failed", cat: "safety", trigger: "URL passed validation but OS opener errored", hint: "Copy the URL and open it manually in your browser." },
+
+  { code: "appimage_list_failed", cat: "appimage", trigger: "AppImage manifest unreadable, corrupt, or unsafe", hint: "Inspect or delete $XDG_DATA_HOME/pakmap/appimages.json." },
+  { code: "appimage_integrate_failed", cat: "appimage", trigger: "Bad ELF offset, oversize/non-regular entry, hostile desktop, untracked target", hint: "Check squashfs-tools, the AppImage file, and destination paths." },
+  { code: "appimage_install_failed", cat: "appimage", trigger: "Non-HTTPS URL, missing/mismatched SHA-256, >1 GiB cap, private redirect", hint: "Supply exact SHA-256 and verify HTTPS redirect targets." },
+  { code: "appimage_remove_failed", cat: "appimage", trigger: "Unknown ID, invalid manifest entry, or undeletable file", hint: "Refresh the AppImage list, verify permissions, and retry." },
+
+  { code: "localdb_unreadable", cat: "worker", trigger: "libalpm localdb read failed on both search paths", hint: "Check pacman database readability; remote rows still display." },
+  { code: "localdb_worker_failed", cat: "worker", trigger: "spawn_blocking detail worker panicked", hint: "Retry — local database worker did not complete." },
+  { code: "pkgbuild_worker_failed", cat: "worker", trigger: "spawn_blocking PKGBUILD worker panicked (fetch errors fail open)", hint: "Retry the PKGBUILD view or fetch." },
+  { code: "appimage_worker_failed", cat: "worker", trigger: "spawn_blocking AppImage worker panicked", hint: "Retry the AppImage operation." }
+];
+
+/* ============================================================================
+   5. RENDERING & INTERACTIVITY
+   ============================================================================ */
+var selectedNode = "ui_shell";
+var activeFlow = "all";
+var cmdCat = "all";
+var errCat = "all";
+
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function renderInspector(nodeId) {
+  var n = NODES[nodeId] || NODES.ui_shell;
+  selectedNode = nodeId;
+  document.querySelectorAll(".svg-node").forEach(function (el) {
+    el.classList.toggle("selected", el.dataset.node === nodeId);
+  });
+
+  var nodeButtons = Object.keys(NODES).map(function (id) {
+    return '<button type="button" class="mini-node-btn' + (id === nodeId ? " active" : "") +
+      '" data-pick="' + id + '">' + esc(NODES[id].title.split(" ")[0]) + "</button>";
+  }).join("");
+
+  var html =
+    '<div class="insp-head">' +
+      '<div>' +
+        '<div class="insp-tier" style="color:' + n.tierColor + '">' + esc(n.tier) + '</div>' +
+        '<h3>' + esc(n.title) + '</h3>' +
+      '</div>' +
+      '<span class="insp-pill" style="background:var(--card-muted);color:' + n.tierColor + ';border:1px solid var(--border)">' + esc(n.badge) + '</span>' +
+    '</div>' +
+    '<p class="insp-summary">' + esc(n.summary) + '</p>' +
+    '<div class="insp-block">' +
+      '<h4>Source Files &amp; Endpoints</h4>' +
+      '<div class="file-chips">' + n.files.map(function (f) { return '<span class="file-chip">' + esc(f) + '</span>'; }).join("") + '</div>' +
+    '</div>' +
+    '<div class="insp-block">' +
+      '<h4>Architecture &amp; Security Invariants</h4>' +
+      '<ul class="insp-list">' + n.invariants.map(function (item) { return "<li>" + item + "</li>"; }).join("") + '</ul>' +
+    '</div>' +
+    '<div class="insp-nav" aria-label="Quick node switcher">' + nodeButtons + '</div>';
+
+  var box = document.getElementById("inspector");
+  box.innerHTML = html;
+  box.querySelectorAll("[data-pick]").forEach(function (btn) {
+    btn.addEventListener("click", function () { renderInspector(btn.dataset.pick); });
+  });
+}
+
+function applyFlowFilter(flow) {
+  activeFlow = flow;
+  document.querySelectorAll("#flowFilters .pill").forEach(function (b) {
+    b.setAttribute("aria-pressed", String(b.dataset.flow === flow));
+  });
+  document.querySelectorAll(".svg-node").forEach(function (el) {
+    var flows = (el.dataset.flows || "").split(",");
+    el.classList.toggle("dim", flow !== "all" && flows.indexOf(flow) === -1);
+  });
+  document.querySelectorAll(".svg-edge").forEach(function (el) {
+    var flows = (el.dataset.flows || "").split(",");
+    var match = flow === "all" || flows.indexOf(flow) !== -1;
+    el.classList.toggle("dim", !match);
+    el.classList.toggle("lit", flow !== "all" && match);
+  });
+  document.querySelectorAll(".svg-edge-lbl").forEach(function (el) {
+    var flows = (el.dataset.flows || "").split(",");
+    el.classList.toggle("dim", flow !== "all" && flows.indexOf(flow) === -1);
+  });
+}
+
+function renderCommands() {
+  var q = (document.getElementById("cmdSearch").value || "").trim().toLowerCase();
+  var filtered = COMMANDS.filter(function (c) {
+    var catOk = cmdCat === "all" ||
+      (cmdCat === "sync" && c.ctx === "sync") ||
+      (cmdCat === "async" && c.ctx === "async") ||
+      c.cat === cmdCat;
+    if (!catOk) return false;
+    if (!q) return true;
+    return (c.name + " " + c.args + " " + c.ret + " " + c.note + " " + c.ver).toLowerCase().indexOf(q) !== -1;
+  });
+
+  document.getElementById("cmdCount").textContent = filtered.length + " / " + COMMANDS.length;
+  var body = document.getElementById("cmdBody");
+  if (!filtered.length) {
+    body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px">No commands match "' + esc(q) + '".</td></tr>';
+    return;
+  }
+  body.innerHTML = filtered.map(function (c) {
+    var ctxTag = c.ctx === "async"
+      ? '<span class="tag t-async">async &rarr; blocking</span>'
+      : (c.args.indexOf("Channel") !== -1 ? '<span class="tag t-chan">sync + Channel</span>' : '<span class="tag t-sync">sync fast</span>');
+    return "<tr>" +
+      '<td><span class="cmd-name">' + esc(c.name) + '</span><span class="cmd-ver">' + esc(c.ver) + "</span></td>" +
+      "<td>" + ctxTag + "</td>" +
+      '<td class="sig">' + esc(c.args) + "</td>" +
+      '<td class="sig">' + esc(c.ret) + "</td>" +
+      "<td>" + esc(c.note) + "</td>" +
+    "</tr>";
+  }).join("");
+}
+
+function renderSchema(key) {
+  document.querySelectorAll(".schema-tab").forEach(function (t) {
+    t.setAttribute("aria-selected", String(t.dataset.schema === key));
+  });
+  document.getElementById("schemaCode").textContent = SCHEMAS[key] || SCHEMAS.search;
+}
+
+function renderFailures() {
+  var rows = FAILURES.filter(function (f) { return errCat === "all" || f.cat === errCat; });
+  document.getElementById("errBody").innerHTML = rows.map(function (f) {
+    var cls = f.cat === "priv" ? "t-err" : f.cat === "safety" ? "t-warn" : f.cat === "appimage" ? "t-chan" : "t-async";
+    return "<tr>" +
+      '<td><span class="tag ' + cls + '">' + esc(f.code) + "</span></td>" +
+      "<td>" + esc(f.trigger) + "</td>" +
+      '<td style="color:var(--muted)">' + esc(f.hint) + "</td>" +
+    "</tr>";
+  }).join("");
+}
+
+/* Wire SVG node clicks + keyboard activation */
+document.querySelectorAll(".svg-node").forEach(function (node) {
+  node.addEventListener("click", function () { renderInspector(node.dataset.node); });
+  node.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      renderInspector(node.dataset.node);
     }
-  </script>
+  });
+});
+
+/* Flow filters */
+document.querySelectorAll("#flowFilters .pill").forEach(function (btn) {
+  btn.addEventListener("click", function () { applyFlowFilter(btn.dataset.flow); });
+});
+
+/* Command filters & search */
+document.querySelectorAll("#cmdFilters .pill").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    cmdCat = btn.dataset.cat;
+    document.querySelectorAll("#cmdFilters .pill").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    });
+    renderCommands();
+  });
+});
+document.getElementById("cmdSearch").addEventListener("input", renderCommands);
+
+/* Schema tabs */
+document.querySelectorAll(".schema-tab").forEach(function (tab) {
+  tab.addEventListener("click", function () { renderSchema(tab.dataset.schema); });
+});
+
+/* Failure filters */
+document.querySelectorAll("#errFilters .pill").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    errCat = btn.dataset.ecat;
+    document.querySelectorAll("#errFilters .pill").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    });
+    renderFailures();
+  });
+});
+
+/* Copy smoke command */
+document.getElementById("copySmokeBtn").addEventListener("click", function () {
+  var btn = this;
+  var text = document.getElementById("smokeCmd").textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () {
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = "Copy"; }, 1400);
+    }, function () {});
+  }
+});
+
+/* Theme toggle */
+function syncThemeLabel() {
+  var cur = document.documentElement.getAttribute("data-theme") || "dark";
+  document.getElementById("themeLbl").textContent = cur === "dark" ? "Light" : "Dark";
+}
+document.getElementById("themeBtn").addEventListener("click", function () {
+  var cur = document.documentElement.getAttribute("data-theme") || "dark";
+  var next = cur === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  try { localStorage.setItem("pakmap-arch-theme", next); } catch (e) {}
+  syncThemeLabel();
+});
+
+/* Offline standalone SVG export (inlines resolved CSS vars for portability) */
+document.getElementById("exportSvgBtn").addEventListener("click", function () {
+  var orig = document.getElementById("archSvg");
+  var clone = orig.cloneNode(true);
+  var cs = getComputedStyle(document.documentElement);
+  var vars = ["--bg","--card","--fg","--muted","--border","--accent","--sky","--violet","--amber","--red","--svg-bg","--svg-lane","--svg-node","--svg-node-hover","--svg-grid"];
+  var styleBlock = ":root{" + vars.map(function (v) { return v + ":" + cs.getPropertyValue(v).trim() + ";"; }).join("") +
+    "} text{font-family:system-ui,sans-serif;} .n-sub,.n-badge,.svg-lane-lbl{font-family:monospace;}" +
+    ".svg-lane{fill:var(--svg-lane);stroke:var(--border);} .svg-lane-lbl{fill:var(--muted);font-size:10px;font-weight:700;}" +
+    ".node-bg{fill:var(--svg-node);stroke:var(--border);stroke-width:1.4;} .n-title{fill:var(--fg);font-size:12.5px;font-weight:700;}" +
+    ".n-sub{fill:var(--muted);font-size:9.8px;} .n-badge{font-size:9.2px;font-weight:700;} .svg-edge{fill:none;stroke-width:1.8;}";
+  var st = document.createElementNS("http://www.w3.org/2000/svg", "style");
+  st.textContent = styleBlock;
+  clone.insertBefore(st, clone.firstChild);
+  var bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  bg.setAttribute("width", "920"); bg.setAttribute("height", "670");
+  bg.setAttribute("fill", cs.getPropertyValue("--svg-bg").trim());
+  clone.insertBefore(bg, clone.firstChild.nextSibling);
+  var blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "pakmap-v0.13.0-gui-architecture.svg";
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+});
+
+document.getElementById("printBtn").addEventListener("click", function () { window.print(); });
+
+/* Reading progress bar */
+var prog = document.getElementById("progbar");
+window.addEventListener("scroll", function () {
+  var h = document.documentElement;
+  var max = h.scrollHeight - h.clientHeight;
+  prog.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + "%";
+}, { passive: true });
+
+/* Init */
+syncThemeLabel();
+renderInspector("ui_shell");
+renderCommands();
+renderSchema("search");
+renderFailures();
+</script>
 </body>
 </html>

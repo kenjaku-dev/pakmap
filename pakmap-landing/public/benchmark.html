@@ -1,982 +1,1674 @@
-<!doctype html>
-<!--
-  pakmap release benchmark — one self-contained HTML file (no build, no CDN,
-  no fonts fetched offline). Data inside is grounded in real repo facts:
-  git-tag test counts, dates from `git for-each-ref`, exact asset sizes from
-  GitHub releases (GUI binaries extracted from the shipped tarballs), and
-  docs/gui-architecture.md runtime budgets (v0.7.0-v0.9.4). Scores are
-  transparent formulas on those raw numbers — axis checklists carry their own
-  version tags, so every release is scored against the SAME growing list, and
-  the adjustable weights below let you score with your own bias.
--->
-<html lang="ar" dir="rtl">
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="dark">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>pakmap — مسطرة الإصدارات</title>
-<meta name="description" content="مقارنة سبعة إصدارات pakmap: أداء وأمان وموثوقية وتجربة وشفافية — أرقام حقيقية من الوسوم والأصول المنشورة." />
-<meta name="color-scheme" content="dark light" />
-<meta name="theme-color" content="#070b13" media="(prefers-color-scheme: dark)" />
-<meta name="theme-color" content="#f1f5f9" media="(prefers-color-scheme: light)" />
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>pakmap — مسطرة الإصدارات (v0.7.0 ← v0.13.0)</title>
+<script>
+(function(){
+  try {
+    var saved = localStorage.getItem("pakmap-bench-theme");
+    var t = (saved === "light" || saved === "dark")
+      ? saved
+      : (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    document.documentElement.setAttribute("data-theme", t);
+  } catch (e) {}
+})();
+</script>
 <style>
-  /* ---------- tokens (brand mirror: dark default + OS light) ---------- */
-  :root {
-    --bg: #070b13; --fg: #eef2f8; --muted: #93a1b8;
-    --card: #0d1524; --card-muted: #121c30; --border: #263a58;
-    --accent: #22c55e; --accent-2: #38bdf8; --accent-3: #a78bfa; --on-accent: #07131f;
-    --gap: 8px; --gap-2: 16px; --gap-3: 24px; --gap-4: 32px; --gap-6: 48px; --gap-8: 72px;
-    --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", "Cascadia Code", Consolas, monospace;
-    --font-sans: system-ui, "Segoe UI", "Noto Naskh Arabic", Tahoma, sans-serif;
-    --radius: 14px; --shadow: 0 14px 36px color-mix(in srgb, #000 34%, transparent);
-    /* series colors for radar/legend/sparkline — theme-aware */
-    --rc-1: #64748b; --rc-2: #38bdf8; --rc-3: #a78bfa; --rc-4: #22c55e; --rc-5: #22d3ee;
-    --rc-6: #fbbf24; --rc-7: #fb7185;
+  /* ==========================================================================
+     pakmap v0.13.0 Design System — Arabic RTL Benchmark & Release Ledger
+     Dark = brand default; Light = independently designed WCAG 2.1 AA palette
+     ========================================================================== */
+  :root, :root[data-theme="dark"] {
+    --bg: #080d17;
+    --bg-elev: #0c1322;
+    --card: #0f1728;
+    --card-muted: #162033;
+    --card-hover: #1b2840;
+    --fg: #f1f5f9;
+    --muted: #94a3b8;
+    --subtle: #64748b;
+    --border: #2a3a55;
+    --border-soft: rgba(42, 58, 85, 0.55);
+    --accent: #22c55e;
+    --accent-soft: rgba(34, 197, 94, 0.14);
+    --on-accent: #07131f;
+    --sky: #38bdf8;
+    --sky-soft: rgba(56, 189, 248, 0.14);
+    --violet: #a78bfa;
+    --violet-soft: rgba(167, 139, 250, 0.14);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.14);
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.14);
+    --shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
+    --glow: radial-gradient(60% 44% at 50% 0%, rgba(34, 197, 94, 0.09), transparent 72%);
+    --chart-bg: #0a101d;
+    --chart-grid: rgba(148, 163, 184, 0.12);
+    --series-a: #22c55e;
+    --series-b: #38bdf8;
+    --series-c: #a78bfa;
+    --series-d: #fbbf24;
     color-scheme: dark;
   }
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg: #f1f5f9; --fg: #0f172a; --muted: #475569;
-      --card: #ffffff; --card-muted: #e9eef6; --border: #cbd6e4;
-      --accent: #166534; --accent-2: #075985; --accent-3: #6d28d9; --on-accent: #f8fafc;
-      --rc-1: #334155; --rc-2: #0369a1; --rc-3: #6d28d9; --rc-4: #15803d; --rc-5: #0e7490;
-      --rc-6: #a16207; --rc-7: #be123c;
-      color-scheme: light;
-    }
+
+  :root[data-theme="light"] {
+    --bg: #f1f5f9;
+    --bg-elev: #f8fafc;
+    --card: #ffffff;
+    --card-muted: #e9eef6;
+    --card-hover: #dfe7f2;
+    --fg: #0f172a;
+    --muted: #475569;
+    --subtle: #64748b;
+    --border: #cbd6e4;
+    --border-soft: rgba(203, 214, 228, 0.85);
+    --accent: #166534;
+    --accent-soft: rgba(22, 101, 52, 0.11);
+    --on-accent: #f8fafc;
+    --sky: #075985;
+    --sky-soft: rgba(7, 89, 133, 0.11);
+    --violet: #6d28d9;
+    --violet-soft: rgba(109, 40, 217, 0.11);
+    --amber: #b45309;
+    --amber-soft: rgba(180, 83, 9, 0.12);
+    --red: #b91c1c;
+    --red-soft: rgba(185, 28, 28, 0.11);
+    --shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+    --glow: radial-gradient(60% 44% at 50% 0%, rgba(22, 101, 52, 0.07), transparent 72%);
+    --chart-bg: #f8fafc;
+    --chart-grid: rgba(15, 23, 42, 0.09);
+    --series-a: #166534;
+    --series-b: #075985;
+    --series-c: #6d28d9;
+    --series-d: #b45309;
+    color-scheme: light;
   }
 
-  /* ---------- base ---------- */
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+  :root {
+    --font-sans: "IBM Plex Sans Arabic", "Noto Sans Arabic", "Segoe UI", Tahoma, system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --radius: 13px;
+    --max-w: 1340px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
   body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    font-family: var(--font-sans); line-height: 1.65;
-    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
-  }
-  .skip { position: absolute; inset-inline-start: -9999px; }
-  .skip:focus { position: fixed; inset-block-start: 8px; inset-inline-start: 8px; z-index: 100; background: var(--card); border: 1px solid var(--accent); border-radius: 8px; padding: 10px 16px; }
-  .num, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-  code { font-size: 0.92em; background: var(--card-muted); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
-  a { color: var(--accent-2); }
-  :focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
-  .tbl-card:focus-visible { outline-offset: -2px; }
-  .wrap { max-width: 1240px; margin-inline: auto; padding-inline: var(--gap-3); }
-  section { padding-block: var(--gap-8); }
-  h1, h2, h3 { font-family: var(--font-mono); line-height: 1.3; letter-spacing: -0.01em; }
-  h2 { font-size: 1.5rem; margin: 0 0 var(--gap-2); }
-  .sub { color: var(--muted); font-size: 1rem; max-width: 64ch; }
-  .mono { font-family: var(--font-mono); }
-  .ltr { direction: ltr; unicode-bidi: isolate; }
-  .ok { color: var(--accent); font-weight: 700; }
-
-  /* section kicker — numbered editorial headers */
-  .kicker {
-    font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted);
-    display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
-  }
-  .kicker::after { content: ""; flex: 1; height: 1px; background: linear-gradient(to left, var(--border), transparent); }
-  .kicker b { color: var(--accent); font-weight: 700; }
-
-  /* ---------- ambience ---------- */
-  .glow { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-  .glow i { position: absolute; border-radius: 50%; filter: blur(110px); opacity: 0.14; }
-  .glow i:nth-child(1) { width: 46vw; height: 46vw; top: -18vw; left: -12vw; background: var(--accent); }
-  .glow i:nth-child(2) { width: 38vw; height: 38vw; top: 22vh; right: -14vw; background: var(--accent-2); }
-  .grid-bg {
-    position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background-image:
-      linear-gradient(to left, color-mix(in srgb, var(--fg) 4%, transparent) 1px, transparent 1px),
-      linear-gradient(to bottom, color-mix(in srgb, var(--fg) 4%, transparent) 1px, transparent 1px);
-    background-size: 56px 56px;
-    mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 25%, transparent 80%);
-    -webkit-mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 25%, transparent 80%);
+    margin: 0;
+    background: var(--bg);
+    background-image: var(--glow);
+    background-attachment: fixed;
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14.5px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
   }
 
-  /* ---------- header ---------- */
-  header {
-    position: sticky; top: 0; z-index: 50; height: 64px;
-    display: flex; align-items: center;
-    background: color-mix(in srgb, var(--bg) 82%, transparent);
-    backdrop-filter: blur(12px); border-bottom: 1px solid var(--border);
+  /* Strict bidi isolation for Latin tokens, versions, bytes & metrics */
+  .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
+  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+  .mono, code { font-family: var(--font-mono); direction: ltr; unicode-bidi: isolate; }
+  code {
+    font-size: 0.86em; padding: 1px 6px; border-radius: 5px;
+    background: var(--card-muted); color: var(--sky);
   }
-  header .wrap { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-3); width: 100%; }
-  .progress {
-    position: absolute; inset-block-end: -1px; inset-inline-start: 0; height: 2px; width: 100%;
-    background: var(--card-muted); z-index: -1; transform-origin: inline-start;
-  }
-  .progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
-  .brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-weight: 700; }
-  .brand .cursor { color: var(--accent); animation: blink 1.1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
-  nav { display: flex; gap: var(--gap-3); font-size: 0.9rem; }
-  nav a { color: var(--muted); text-decoration: none; }
-  nav a:hover, nav a:focus-visible { color: var(--fg); }
-  @media (max-width: 640px) {
-    /* the nav survives mobile: horizontally scrollable instead of vanished */
-    nav { display: flex; overflow-x: auto; gap: var(--gap-2); padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
-    nav a { white-space: nowrap; padding: 10px 4px; font-size: 0.85rem; }
+  :focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+
+  /* Scroll progress */
+  #progbar {
+    position: fixed; top: 0; right: 0; height: 2.5px; width: 0;
+    background: linear-gradient(270deg, var(--accent), var(--sky), var(--violet));
+    z-index: 60; pointer-events: none;
   }
 
-  /* ---------- hero: score rings ---------- */
-  .hero { padding-block: var(--gap-6) var(--gap-4); }
+  /* Sticky Top Bar */
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .topbar-inner {
+    max-width: var(--max-w); margin: 0 auto; padding: 0 24px;
+    height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px; color: var(--fg);
+    text-decoration: none; font-weight: 700; white-space: nowrap;
+  }
+  .brand-name { font-size: 15.5px; }
+  .ver-badge {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    padding: 2px 9px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  }
+  .nav {
+    display: flex; align-items: center; gap: 4px; overflow-x: auto;
+  }
+  .nav a {
+    color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 500;
+    padding: 6px 10px; border-radius: 8px; white-space: nowrap;
+    transition: color .15s, background .15s;
+  }
+  .nav a:hover { color: var(--fg); background: var(--card-muted); }
+  .top-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 32px; padding: 0 12px; border-radius: 8px;
+    background: var(--card); color: var(--fg); border: 1px solid var(--border);
+    font-family: var(--font-sans); font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  .top-btn:hover { background: var(--card-muted); border-color: var(--sky); }
+  .top-btn svg { width: 14px; height: 14px; }
+
+  .wrap { max-width: var(--max-w); margin: 0 auto; padding: 30px 24px 80px; }
+
+  /* Hero */
+  .hero {
+    display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
+    gap: 20px; align-items: center; margin-bottom: 34px;
+  }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 600; color: var(--accent);
+    background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    padding: 3px 12px; border-radius: 999px; margin-bottom: 12px;
+  }
+  .eyebrow .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
   .hero h1 {
-    font-size: clamp(2rem, 5vw, 3.3rem); margin: 0 0 10px;
-    background: linear-gradient(90deg, var(--fg) 20%, var(--accent-2) 70%, var(--accent));
-    -webkit-background-clip: text; background-clip: text;
-    -webkit-text-fill-color: transparent; color: transparent;
+    margin: 0 0 10px; font-size: clamp(26px, 3.2vw, 38px); font-weight: 800;
+    line-height: 1.22; letter-spacing: -0.01em;
   }
-  .tagchips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--gap-3); }
-  .chip {
-    font-family: var(--font-mono); font-size: 0.8rem;
-    color: var(--muted); border: 1px solid var(--border); border-radius: 999px;
-    padding: 4px 12px; background: transparent;
+  .hero p { margin: 0; color: var(--muted); font-size: 15px; max-width: 66ch; }
+  .hero-kpis {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
   }
-  .chip b { color: var(--accent); font-weight: 600; }
-  .chip.now { color: var(--fg); border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
-  noscript .ns { display: block; color: var(--muted); border: 1px dashed var(--border); border-radius: 8px; padding: 10px 14px; margin-top: var(--gap-3); }
+  .hkpi {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; box-shadow: var(--shadow);
+  }
+  .hkpi .k-lbl { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .hkpi .k-val {
+    font-family: var(--font-mono); font-size: 22px; font-weight: 800;
+    margin: 3px 0 2px; direction: ltr; unicode-bidi: isolate; display: block;
+    text-align: right;
+  }
+  .hkpi .k-sub { font-size: 11.5px; color: var(--muted); }
+  .c-green { color: var(--accent); }
+  .c-sky { color: var(--sky); }
+  .c-violet { color: var(--violet); }
+  .c-amber { color: var(--amber); }
+  .c-red { color: var(--red); }
 
-  /* sparkline — totals per tag, bars in series colors */
-  .spark-wrap { margin-top: var(--gap-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); padding: var(--gap-2) var(--gap-3) 10px; max-width: 420px; }
-  .spark-wrap figcaption { color: var(--muted); font-size: 0.78rem; margin-bottom: 6px; }
-  .spark { width: 100%; height: auto; display: block; }
-  .spark text { font-family: var(--font-mono); }
-
-  .rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--gap-2); margin-top: var(--gap-4); }
-  .ringcard {
-    position: relative; display: block; font: inherit; color: inherit; cursor: pointer;
-    border: 1px solid var(--border); border-radius: var(--radius); background: var(--card);
-    padding: var(--gap-3) var(--gap-2) 14px; text-align: center;
-    transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+  /* Card & Section Shell */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
   }
-  .ringcard:hover { transform: translateY(-3px); box-shadow: var(--shadow); }
-  .ringcard[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 26px color-mix(in srgb, var(--accent) 26%, transparent); }
-  /* the GRAPH dims when a release is picked — not the muted text (WCAG) */
-  .rings.has-sel .ringcard:not([aria-pressed="true"]) .ring { opacity: 0.55; }
-  .rings.has-sel .ringcard:not([aria-pressed="true"]) .tag { color: var(--muted); }
-  .rankbadge {
-    position: absolute; inset-block-start: 10px; inset-inline-end: 10px;
-    font-family: var(--font-mono); font-size: 0.7rem; line-height: 1;
-    color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 5px 9px;
+  section { margin-top: 52px; scroll-margin-top: 74px; }
+  .sec-head {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; margin-bottom: 16px;
+  }
+  .kicker {
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
+    color: var(--sky); letter-spacing: 0.04em;
+  }
+  .sec-head h2 { margin: 2px 0 0; font-size: 22px; font-weight: 800; }
+  .sec-desc { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; max-width: 68ch; }
+
+  /* Segmented & Filter Pills */
+  .pill-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pill {
+    height: 31px; padding: 0 12px; border-radius: 999px;
+    background: var(--card); color: var(--muted); border: 1px solid var(--border);
+    font-family: var(--font-sans); font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: background .15s, color .15s, border-color .15s;
+  }
+  .pill:hover { color: var(--fg); border-color: var(--sky); }
+  .pill[aria-pressed="true"] {
+    background: var(--accent-soft); color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+
+  /* Head-to-Head Comparator */
+  .cmp-card { padding: 18px 20px; margin-bottom: 18px; }
+  .cmp-top {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; padding-bottom: 14px;
+    border-bottom: 1px solid var(--border-soft); margin-bottom: 16px;
+  }
+  .cmp-selectors { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .cmp-selectors label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+  .cmp-select {
+    height: 34px; padding: 0 12px; border-radius: 8px;
+    background: var(--card-muted); color: var(--fg); border: 1px solid var(--border);
+    font-family: var(--font-mono); font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .vs-chip {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 800;
+    padding: 3px 8px; border-radius: 6px; background: var(--sky-soft); color: var(--sky);
+  }
+  .cmp-grid {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;
+  }
+  .cmp-box {
+    background: var(--card-muted); border: 1px solid var(--border-soft);
+    border-radius: 10px; padding: 12px 14px;
+  }
+  .cmp-box .cb-lbl { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .cmp-box .cb-main {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 6px; margin-top: 4px;
+  }
+  .cmp-box .cb-val { font-family: var(--font-mono); font-size: 19px; font-weight: 800; }
+  .delta-pos {
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
+    padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
     direction: ltr; unicode-bidi: isolate;
   }
-  .ringcard[aria-pressed="true"] .rankbadge { color: var(--accent); border-color: var(--accent); }
+  .delta-neg {
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
+    padding: 1px 7px; border-radius: 999px; background: var(--red-soft); color: var(--red);
+    direction: ltr; unicode-bidi: isolate;
+  }
+  .delta-eq {
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
+    padding: 1px 7px; border-radius: 999px; background: var(--card); color: var(--muted);
+    direction: ltr; unicode-bidi: isolate;
+  }
+  .cmp-box .cb-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  /* Score Rings Grid */
+  .rings-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+    gap: 11px;
+  }
+  .ringcard {
+    position: relative; text-align: center;
+    background: var(--card); border: 1.5px solid var(--border);
+    border-radius: var(--radius); padding: 14px 10px 12px;
+    color: var(--fg); font-family: var(--font-sans); cursor: pointer;
+    transition: transform .15s, border-color .15s, background .15s, box-shadow .15s;
+  }
+  .ringcard:hover {
+    transform: translateY(-2px); border-color: var(--sky);
+    background: var(--card-hover);
+  }
+  .ringcard[aria-pressed="true"] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 32%, transparent), var(--shadow);
+  }
+  .ringcard.is-b {
+    border-color: var(--sky);
+  }
+  .rc-top {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 4px; font-size: 10.5px;
+  }
+  .rankbadge {
+    font-family: var(--font-mono); font-weight: 700; padding: 1px 6px;
+    border-radius: 5px; background: var(--card-muted); color: var(--muted);
+    direction: ltr; unicode-bidi: isolate;
+  }
   .nowpill {
-    position: absolute; inset-block-start: 10px; inset-inline-start: 10px;
-    font-family: var(--font-mono); font-size: 0.7rem; color: var(--on-accent);
-    background: var(--accent); border-radius: 999px; padding: 4px 8px; line-height: 1;
+    font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
   }
-  .ringcard .tag { font-family: var(--font-mono); font-size: 0.85rem; color: var(--fg); direction: ltr; unicode-bidi: isolate; }
-  .ring { width: 108px; height: 108px; margin: 10px auto 4px; position: relative; }
-  .ring::before {
-    content: ""; position: absolute; inset: 6px; border-radius: 50%;
-    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%);
-    opacity: 0; transition: opacity 0.4s ease;
+  .b-pill {
+    font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+    background: var(--sky-soft); color: var(--sky);
   }
-  .ringcard[aria-pressed="true"] .ring::before { opacity: 1; }
-  .ring circle.track { fill: none; stroke: var(--card-muted); stroke-width: 10; }
+  .rc-tag {
+    font-family: var(--font-mono); font-size: 14.5px; font-weight: 800;
+    margin-bottom: 4px;
+  }
+  .ring { width: 92px; height: 92px; display: block; margin: 2px auto 6px; }
+  .ring circle.track { fill: none; stroke: var(--card-muted); stroke-width: 9; }
   .ring circle.val {
-    fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round;
-    stroke-dasharray: 376; stroke-dashoffset: 376; transform: rotate(-90deg); transform-origin: 50% 50%;
-    transition: stroke-dashoffset 900ms cubic-bezier(.2,.7,.3,1);
+    fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: round;
+    transform: rotate(-90deg); transform-origin: 50% 50%;
+    stroke-dasharray: 314.16; transition: stroke-dashoffset .45s ease;
   }
-  .ring text.pct { font-family: var(--font-mono); font-weight: 700; font-size: 27px; fill: var(--fg); }
-  .ring text.base { font-family: var(--font-mono); font-size: 9px; fill: var(--muted); direction: rtl; unicode-bidi: plaintext; }
-  .ringcard .era { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
-  .delta { font-family: var(--font-mono); color: var(--accent); font-size: 0.72rem; direction: ltr; unicode-bidi: isolate; margin-top: 4px; }
-  .delta .sz { color: var(--muted); }
-  .baseline-note { color: var(--muted); font-size: 0.8rem; margin-top: var(--gap-2); }
+  .ring text.pct {
+    fill: var(--fg); font-family: var(--font-mono); font-size: 26px; font-weight: 800;
+  }
+  .ring text.base { fill: var(--muted); font-size: 10px; }
+  .rc-era { font-size: 12px; font-weight: 600; color: var(--fg); line-height: 1.35; }
+  .rc-delta { font-size: 11px; color: var(--muted); margin-top: 4px; }
 
-  /* ---------- weights + radar ---------- */
-  .panel-grid { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: var(--gap-3); align-items: start; }
-  @media (max-width: 920px) { .panel-grid { grid-template-columns: 1fr; } }
-  .card {
-    border: 1px solid var(--border); border-radius: var(--radius); background: var(--card);
-    padding: var(--gap-3);
+  /* Growth Charts Row */
+  .charts-two {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
   }
-  .card h3 { margin: 0 0 10px; font-size: 1rem; display: flex; align-items: center; gap: 8px; }
-  .wrow { display: grid; grid-template-columns: 92px 1fr 64px; align-items: center; gap: var(--gap-2); margin-block: 10px; }
-  .wrow label { font-size: 0.85rem; color: var(--muted); }
+  .chart-card { padding: 18px 20px; }
+  .chart-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    gap: 10px; margin-bottom: 12px; flex-wrap: wrap;
+  }
+  .chart-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
+  .chart-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .chart-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted); }
+  .chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+  .svg-box {
+    background: var(--chart-bg); border: 1px solid var(--border-soft);
+    border-radius: 10px; padding: 10px; overflow-x: auto;
+    direction: ltr;
+  }
+  .svg-box svg { width: 100%; height: auto; display: block; direction: ltr; }
+  .chart-note { font-size: 12px; color: var(--muted); margin-top: 10px; }
+
+  /* Radar + Weights Split */
+  .radar-grid {
+    display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, 1fr);
+    gap: 16px; align-items: start;
+  }
+  .radar-card, .weights-card { padding: 18px 20px; }
+  #radar { width: 100%; max-width: 560px; height: auto; display: block; margin: 0 auto; direction: ltr; }
+  .radar-leg {
+    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 10px;
+  }
+  .leg-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 9px; border-radius: 999px;
+    background: var(--card-muted); color: var(--muted);
+    border: 1px solid var(--border-soft); font-family: var(--font-mono);
+    font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .leg-btn[aria-pressed="true"] {
+    color: var(--fg); border-color: var(--sky); background: var(--card);
+  }
+  .leg-btn .dot { width: 8px; height: 8px; border-radius: 50%; }
+
+  .preset-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .wrow {
+    display: grid; grid-template-columns: 120px minmax(0, 1fr) 44px;
+    align-items: center; gap: 10px; margin-bottom: 12px;
+  }
+  .wrow label { font-size: 13px; font-weight: 600; }
+  .wrow input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
   .wrow output {
-    font-family: var(--font-mono); font-size: 0.8rem; direction: ltr; text-align: center;
-    border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px;
-    background: var(--card-muted); min-width: 56px;
+    font-family: var(--font-mono); font-size: 12.5px; font-weight: 700;
+    color: var(--sky); text-align: left; direction: ltr;
   }
-  input[type="range"] { width: 100%; accent-color: var(--accent); }
-  .wtools { margin-top: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .wreset { font: inherit; font-size: 0.8rem; color: var(--accent-2); background: none; border: 1px solid var(--border); border-radius: 8px; padding: 10px 16px; cursor: pointer; min-height: 44px; }
-  .wreset:hover { border-color: var(--accent); }
-  .wtot { font-family: var(--font-mono); font-size: 0.78rem; color: var(--muted); }
-  .wtot b { color: var(--fg); }
-
-  #radar { width: 100%; height: auto; display: block; }
-  .radar-card .leg { display: flex; flex-wrap: wrap; gap: var(--gap-2); margin-top: 10px; }
-  .leg button {
-    font: inherit; font-family: var(--font-mono); font-size: 0.8rem; cursor: pointer;
-    display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
-    color: var(--muted); background: none; border: 1px solid var(--border); border-radius: 999px; padding: 8px 16px;
+  .wfoot {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 12px; border-top: 1px solid var(--border-soft); margin-top: 8px;
+    font-size: 12.5px; color: var(--muted);
   }
-  .leg button .dot { width: 8px; height: 8px; border-radius: 50%; }
-  .leg button[aria-pressed="true"] { color: var(--fg); border-color: currentColor; }
-  .radar-card { min-width: 0; }
-
-  /* ---------- bars per axis ---------- */
-  .axes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--gap-3); }
-  .axis h3 { display: flex; align-items: baseline; gap: 10px; }
-  .axis h3 .sco { color: var(--accent); direction: ltr; }
-  .axis .desc { color: var(--muted); font-size: 0.85rem; margin-bottom: 12px; }
-  .barrow { display: grid; grid-template-columns: 64px 1fr 48px; gap: 10px; align-items: center; margin-block: 8px; border-radius: 8px; }
-  .barrow .v { font-family: var(--font-mono); font-size: 0.85rem; color: var(--muted); direction: ltr; unicode-bidi: isolate; }
-  .barrow .p { font-family: var(--font-mono); font-size: 0.85rem; text-align: left; direction: ltr; }
-  .bar { height: 10px; border-radius: 6px; background: var(--card-muted); overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width 900ms cubic-bezier(.2,.7,.3,1); }
-  .axis .formula { margin-top: 12px; font-size: 0.78rem; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 10px; }
-  .axis .fact { margin-top: 10px; font-size: 0.8rem; }
-  .axis .fact li { margin-bottom: 4px; }
-  .axis .fact .when { color: var(--accent-2); direction: ltr; unicode-bidi: isolate; font-family: var(--font-mono); font-size: 0.72rem; border: 1px solid var(--border); border-radius: 6px; padding: 0 5px; }
-
-  /* ---------- timeline ---------- */
-  .tl { position: relative; margin-top: var(--gap-4); padding-inline-start: 26px; border-inline-start: 2px solid var(--border); display: grid; gap: var(--gap-4); }
-  .tl .node { position: relative; }
-  .tl .node::before {
-    content: ""; position: absolute; inset-inline-start: -35px; top: 6px;
-    width: 12px; height: 12px; border-radius: 50%; background: var(--bg); border: 2px solid var(--accent);
+  .rank-strip {
+    margin-top: 14px; padding: 11px 13px; border-radius: 9px;
+    background: var(--card-muted); border: 1px solid var(--border-soft);
+    font-size: 12px; color: var(--muted);
   }
-  .tl .node.cur::before { background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
-  .tl h3 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .tl h3 .v { color: var(--accent); direction: ltr; unicode-bidi: isolate; }
-  .tl .badge { font-family: var(--font-mono); font-size: 0.68rem; color: var(--on-accent); background: var(--accent); border-radius: 999px; padding: 2px 8px; }
-  .tl .date { color: var(--muted); font-size: 0.8rem; font-family: var(--font-mono); direction: ltr; unicode-bidi: isolate; }
-  .tl ul { margin: 8px 0 0; padding-inline-start: 18px; font-size: 0.92rem; }
-  .tl li { margin-bottom: 5px; }
-  .tl li b { color: var(--accent-2); }
-  @media (max-width: 480px) {
-    .rings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-2); }
-    .ringcard .ring { width: 96px; height: 96px; }
-    section { padding-block: var(--gap-6); }
-    .hero { padding-block: var(--gap-4) var(--gap-2); }
-    .rankbadge { inset-block-start: 8px; inset-inline-end: 8px; }
-    .brand .suffix { display: none; }
-    header { height: 56px; }
-    html { scroll-padding-top: 64px; }
+  .rank-strip strong { color: var(--fg); display: block; margin-bottom: 4px; }
+  #rankline { font-family: var(--font-mono); font-size: 11.5px; color: var(--sky); line-height: 1.7; }
+
+  /* 5-Axis Breakdown Cards */
+  .axes-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
+  }
+  .axis-card { padding: 18px 20px; }
+  .axis-card:last-child { grid-column: 1 / -1; }
+  .ax-head {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    margin-bottom: 6px;
+  }
+  .ax-head h3 { margin: 0; font-size: 17px; font-weight: 800; }
+  .ax-scores { display: flex; align-items: center; gap: 8px; }
+  .ax-sco {
+    font-family: var(--font-mono); font-size: 20px; font-weight: 800; color: var(--accent);
+  }
+  .ax-sco-b {
+    font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--sky);
+  }
+  .ax-formula { font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
+  .mini-bars { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+  .barrow {
+    display: grid; grid-template-columns: 58px minmax(0, 1fr) 34px;
+    align-items: center; gap: 8px; font-size: 11.5px;
+    padding: 2px 5px; border-radius: 5px;
+  }
+  .barrow.hl-a { background: var(--accent-soft); font-weight: 700; }
+  .barrow.hl-b { background: var(--sky-soft); font-weight: 700; }
+  .barrow .bv { font-family: var(--font-mono); color: var(--muted); direction: ltr; text-align: left; }
+  .barrow.hl-a .bv { color: var(--accent); }
+  .barrow.hl-b .bv { color: var(--sky); }
+  .barrow .btrack {
+    height: 7px; border-radius: 999px; background: var(--card-muted); overflow: hidden;
+  }
+  .barrow .btrack i {
+    display: block; height: 100%; border-radius: 999px; background: var(--sky);
+    transition: width .35s ease;
+  }
+  .barrow.hl-a .btrack i { background: var(--accent); }
+  .barrow .bp { font-family: var(--font-mono); text-align: left; direction: ltr; color: var(--muted); }
+  .ax-facts {
+    font-size: 12.5px; color: var(--muted); margin: 10px 0;
+    padding: 10px 12px; border-radius: 8px; background: var(--card-muted);
+  }
+  .checklist {
+    list-style: none; margin: 10px 0 0; padding: 0;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px;
+  }
+  .checklist li {
+    display: flex; align-items: flex-start; gap: 7px;
+    font-size: 12px; padding: 5px 8px; border-radius: 7px;
+    background: color-mix(in srgb, var(--card-muted) 65%, transparent);
+  }
+  .checklist li.miss { opacity: 0.48; }
+  .chk-ico { font-family: var(--font-mono); font-weight: 800; flex-shrink: 0; }
+  .chk-ok { color: var(--accent); }
+  .chk-no { color: var(--subtle); }
+  .chk-ver {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+    color: var(--sky); flex-shrink: 0;
   }
 
-  /* ---------- raw table ---------- */
+  /* Timeline */
+  .timeline {
+    position: relative; padding-right: 22px;
+    border-right: 2px solid var(--border); display: flex; flex-direction: column; gap: 14px;
+  }
+  .tnode {
+    position: relative; padding: 16px 18px;
+  }
+  .tnode::before {
+    content: ""; position: absolute; right: -29px; top: 22px;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--card); border: 2.5px solid var(--sky);
+  }
+  .tnode.cur::before {
+    background: var(--accent); border-color: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+  }
+  .tnode-head {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 8px; margin-bottom: 6px;
+  }
+  .tnode-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tnode-title h3 { margin: 0; font-size: 16.5px; font-weight: 800; }
+  .tnode-meta { font-size: 12px; color: var(--muted); }
+  .tnode ul { margin: 8px 0 0; padding-right: 18px; font-size: 13.5px; color: var(--muted); }
+  .tnode ul li { margin-bottom: 4px; }
+  .tnode ul li b { color: var(--fg); }
+
+  /* Raw Data Table */
   .tbl-card { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; font-size: 0.88rem; min-width: 860px; }
-  th, td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: start; white-space: nowrap; }
-  th { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
-  thead th { position: sticky; top: 0; background: var(--card); box-shadow: 0 1px 0 var(--border); z-index: 1; }
-  td.n { font-family: var(--font-mono); direction: ltr; unicode-bidi: isolate; }
-  tr.cur td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-  td.cur { color: var(--accent); font-weight: 600; }
-  caption { text-align: start; color: var(--muted); font-size: 0.8rem; padding-bottom: 8px; }
-  .srcnote { color: var(--muted); font-size: 0.78rem; margin-top: 10px; }
-  /* drop-in highlight: the selected release lights up in every axis card */
-  .barrow { padding-inline: 6px; margin-inline: -6px; }
-  .barrow.hl { background: color-mix(in srgb, var(--accent) 9%, transparent); }
-  .barrow.hl .v { color: var(--accent); }
-
-  footer { border-top: 1px solid var(--border); padding-block: var(--gap-4); color: var(--muted); font-size: 0.85rem; }
-  footer .wrap { display: flex; flex-wrap: wrap; gap: var(--gap-2); justify-content: space-between; }
-
-  /* reveal — الحركة تُفعّل فقط مع الجافاسكربت (html.js): بلا سكربت أو عند الطباعة
-     يبقى كل المحتوى مرئيًا مهما كان موضعه من الشاشة */
-  .js .reveal { opacity: 0; transform: translateY(14px); transition: opacity 0.6s ease, transform 0.6s ease; }
-  .js .reveal.in { opacity: 1; transform: none; }
-  @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    .js .reveal { opacity: 1; transform: none; transition: none; }
-    .ring circle.val { transition: none; }
-    .bar i { transition: none; }
-    .ringcard:hover { transform: none; }
-    .brand .cursor { animation: none; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  thead th {
+    padding: 11px 10px; background: var(--card-muted); color: var(--muted);
+    border-bottom: 1px solid var(--border); white-space: nowrap;
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
   }
-  @media print {
-    .js .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
-    header { position: static; backdrop-filter: none; }
-    .progress { display: none; }
-    section { padding-block: var(--gap-4); }
+  thead th:first-child, tbody th {
+    position: sticky; right: 0; z-index: 2;
+    background: var(--card-muted); text-align: right;
+    font-family: var(--font-sans); min-width: 185px;
+    border-left: 1px solid var(--border);
+  }
+  tbody th { font-weight: 600; color: var(--fg); padding: 10px 12px; border-bottom: 1px solid var(--border-soft); }
+  tbody td {
+    padding: 10px 10px; text-align: center; white-space: nowrap;
+    border-bottom: 1px solid var(--border-soft);
+    font-family: var(--font-mono); font-size: 11.8px; color: var(--muted);
+  }
+  tbody td.col-a, thead th.col-a {
+    background: color-mix(in srgb, var(--accent) 12%, var(--card));
+    color: var(--fg); font-weight: 700;
+  }
+  tbody td.col-b, thead th.col-b {
+    background: color-mix(in srgb, var(--sky) 10%, var(--card));
+    color: var(--fg);
+  }
+  .ok { color: var(--accent); font-weight: 800; }
+  .src-badge {
+    display: inline-block; font-size: 9.5px; font-family: var(--font-sans);
+    padding: 1px 5px; border-radius: 4px; margin-right: 4px;
+    background: var(--card-muted); color: var(--muted);
+  }
+  .srcnote {
+    padding: 14px 16px; margin: 0; font-size: 12.5px; color: var(--muted);
+    border-top: 1px solid var(--border-soft);
+  }
+
+  footer {
+    margin-top: 60px; padding-top: 20px; border-top: 1px solid var(--border-soft);
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+    font-size: 12.5px; color: var(--muted);
+  }
+
+  /* Responsive */
+  @media (max-width: 1080px) {
+    .hero, .charts-two, .radar-grid, .axes-grid { grid-template-columns: 1fr; }
+    .cmp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .topbar-inner { padding: 0 14px; }
+    .nav { display: none; }
+    .wrap { padding: 20px 14px 60px; }
+    .cmp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hero-kpis { grid-template-columns: 1fr 1fr; }
+    .wrow { grid-template-columns: 100px 1fr 40px; }
   }
 </style>
 </head>
 <body>
-<a class="skip" href="#main">تخطَّ إلى المحتوى</a>
-<div class="glow" aria-hidden="true"><i></i><i></i></div>
-<div class="grid-bg" aria-hidden="true"></div>
-<noscript><div class="ns">الرسوم والأرقام المحسوبة تظهر بتشغيل الجافاسكربت — الجدول الزمني والمحتوى النصي متاحان دونه.</div></noscript>
+<div id="progbar" aria-hidden="true"></div>
 
-<header>
-  <div class="wrap">
-    <a class="brand" href="#top" style="text-decoration:none;color:var(--fg)">
-      <span dir="ltr" class="ltr">&gt;_&nbsp;pak<span style="color:var(--accent)">map</span><span class="cursor">▍</span><span class="suffix" style="color:var(--muted);font-weight:400">&nbsp;/ benchmark</span></span>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a href="#top" class="brand">
+      <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#080d17" stroke="#2a3a55" stroke-width="1.2"/>
+        <path d="M9 7h7.5c4.2 0 7.2 2.8 7.2 6.8 0 4-3 6.8-7.2 6.8H13v4.4H9V7zm4 9.7h3.3c1.9 0 3.2-1.1 3.2-2.9s-1.3-2.9-3.2-2.9H13v5.8z" fill="#22c55e"/>
+        <circle cx="16.4" cy="13.8" r="2.1" fill="#38bdf8"/>
+      </svg>
+      <span class="brand-name">مسطرة إصدارات pakmap</span>
+      <span class="ver-badge ltr">v0.13.0</span>
     </a>
-    <nav aria-label="الأقسام">
-      <a href="#scores">درجاتك</a>
-      <a href="#axes">المحاور</a>
+
+    <nav class="nav" aria-label="أقسام الصفحة">
+      <a href="#compare">المقارنة والحلقات</a>
+      <a href="#charts">الرسوم البيانية</a>
+      <a href="#radar-sec">الرادار والأوزان</a>
+      <a href="#axes">المحاور الخمسة</a>
       <a href="#timeline">الخط الزمني</a>
       <a href="#raw">الأرقام الخام</a>
     </nav>
-    <div class="progress" aria-hidden="true"><i id="progbar"></i></div>
+
+    <button type="button" class="top-btn" id="themeBtn" aria-label="تبديل المظهر الفاتح والداكن">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <span id="themeLbl">فاتح</span>
+    </button>
   </div>
 </header>
 
-<main class="wrap" id="top">
-  <span id="main"></span>
-
-  <!-- ============ hero ============ -->
-  <section class="hero" aria-labelledby="h-hero">
-    <div class="kicker"><b>00</b> مسطرة الإصدارات — <span class="ltr">v0.7.0 → v0.9.4</span></div>
-    <h1 id="h-hero">مسطرة الإصدارات</h1>
-    <p class="sub">
-      مقارنة سبعة إصدارات من <code class="ltr">pakmap</code> على خمسة محاور: موثوقية، أداء الإقلاع، أمان، تجربة، وشفافية.
-      كل رقم هنا مأخوذ فعليًا من عدّادات الاختبارات في الوسوم، وسعات أصول الإصدارات المستخرجة من التاربولات المنشورة نفسها،
-      وميزانيات التشغيل الموثقة — ومعادلات الدرج مكشوفة، وقوائم البناء تحمل تاريخ دخول كل بند، وأوزانها النهائية بين يديك.
-    </p>
-    <div class="tagchips" aria-label="حقائق الإصدار الحالي">
-      <span class="chip now">الإصدار الحالي <b class="ltr">v0.9.4</b></span>
-      <span class="chip">اختبارات Rust <b class="ltr">242</b></span>
-      <span class="chip">e2e <b class="ltr">36</b></span>
-      <span class="chip">vitest <b class="ltr">35</b></span>
-      <span class="chip">فحوص a11y <b class="ltr">12</b> · صفر مخالفات</span>
-      <span class="chip">سقف الحجم <b class="ltr">10,000,000 B</b> · منفذ <b class="ltr">9,982,368</b> · البوابة مفروضة</span>
+<main id="top" class="wrap">
+  <!-- ============ HERO ============ -->
+  <section class="hero" style="margin-top:0">
+    <div>
+      <div class="eyebrow"><span class="pulse"></span> سجل هندسي حيّ وموثّق &middot; <span class="ltr">v0.7.0 → v0.13.0</span></div>
+      <h1>كيف نضج <span class="ltr">pakmap</span> عبر <span class="num">15</span> إصدارًا؟</h1>
+      <p>
+        مسطرة شفافة وموحّدة تقيس كل إصدار من <span class="ltr">v0.7.0</span> حتى <span class="ltr">v0.13.0</span>
+        بالميزان نفسه: كل رقم مستخرج مباشرة من وسوم المستودع، سجلات الاختبارات، وبوابات <span class="ltr">CI</span> —
+        بلا أرقام مخترعة، وبأوزان تفاعلية تتيح لك إعادة الترتيب حسب أولوياتك.
+      </p>
     </div>
 
-    <figure class="spark-wrap" id="sparkwrap" role="img">
-      <figcaption>مجموع الفحوص الآلية في كل وسم — <span class="ltr mono" id="sparklabel"></span></figcaption>
-      <svg class="spark" id="spark" viewBox="0 0 268 62" aria-hidden="true"></svg>
-    </figure>
-
-    <div class="rings" id="rings" role="group" aria-label="درجات الإصدارات — اختر إصدارًا لإبرازه"></div>
-    <p class="baseline-note">انقر أي إصدار ليبرز حده في الرادار وفي كل بطاقة محور — وشارة الدلتا تحت كل حلقة تعلن كم فحصًا وأيّ كام بايت تقدّم هذا الإصدار عن السابق.</p>
+    <div class="hero-kpis">
+      <div class="hkpi">
+        <div class="k-lbl">مجموع الفحوص الآلية</div>
+        <span class="k-val c-green">688</span>
+        <div class="k-sub">نمو <span class="num">4.2×</span> منذ <span class="ltr">v0.7.0</span> (<span class="num">164</span>) + <span class="num">13</span> فحص <span class="ltr">axe</span></div>
+      </div>
+      <div class="hkpi">
+        <div class="k-lbl">ثنائي الواجهة <span class="ltr">v0.13.0</span></div>
+        <span class="k-val c-sky">10.38 MB</span>
+        <div class="k-sub"><span class="num">10,376,744 B</span> تحت سقف <span class="num">10.5M</span> بـ <span class="ltr">fat LTO</span></div>
+      </div>
+      <div class="hkpi">
+        <div class="k-lbl">محرك الإعدادات الموحّد</div>
+        <span class="k-val c-violet">79 key</span>
+        <div class="k-sub">كتالوج واحد لـ <span class="ltr">CLI / TUI / GUI</span> + <code>theme.preset</code></div>
+      </div>
+      <div class="hkpi">
+        <div class="k-lbl">اختبارات الواجهة والأمان</div>
+        <span class="k-val c-amber">0 warn</span>
+        <div class="k-sub"><span class="ltr">558 Rust · 71 Vitest · 59 E2E · 0 ESLint</span></div>
+      </div>
+    </div>
   </section>
 
-  <!-- ============ weights + radar ============ -->
-  <section id="scores" aria-labelledby="h-weights">
-    <div class="kicker"><b>01</b> درجاتك</div>
-    <h2 id="h-weights">درجتك أنت — ووزن كل محور</h2>
-    <p class="sub">
-      الدرجة الكلية = مجموع (درجة المحور × وزنه) مقسومًا على مجموع أوزانك — فالمقياس يبقى من 100 مهما حركت.
-      كل شيء يعاد حسابه فورًا وبدون أي إرسال — الحساب كله في هذه الصفحة.
-    </p>
-    <div class="panel-grid" style="margin-top: var(--gap-4)">
-      <div class="card">
-        <h3>أوزان المحاور</h3>
-        <div id="weights"></div>
-        <div class="wtools">
-          <button type="button" class="wreset" id="wreset">إعادة الأوزان الافتراضية</button>
-          <span class="wtot">مجموعها <b class="ltr" id="wsum"></b> — تُطبَّق نسبيًا</span>
+  <!-- ============ SECTION 1: COMPARATOR & SCORE RINGS ============ -->
+  <section id="compare" aria-labelledby="h-compare">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">01 &middot; المقارنة المباشرة والنتيجة الإجمالية</div>
+        <h2 id="h-compare">اختر إصدارًا للمعاينة أو قارن أي إصدارين وجهًا لوجه</h2>
+      </div>
+      <div class="pill-bar" id="viewMode" role="group" aria-label="تصفية عرض الحلقات">
+        <button type="button" class="pill" data-mode="milestones" aria-pressed="true">المحطات الرئيسية (8)</button>
+        <button type="button" class="pill" data-mode="all" aria-pressed="false">جميع الإصدارات (15)</button>
+      </div>
+    </div>
+
+    <!-- Head-to-Head Comparator -->
+    <div class="card cmp-card">
+      <div class="cmp-top">
+        <div class="cmp-selectors">
+          <label for="selA">الإصدار المبروز (A):</label>
+          <select id="selA" class="cmp-select ltr" aria-label="اختر الإصدار الأول للمقارنة"></select>
+          <span class="vs-chip">VS</span>
+          <label for="selB">إصدار المقارنة (B):</label>
+          <select id="selB" class="cmp-select ltr" aria-label="اختر الإصدار الثاني للمقارنة"></select>
         </div>
-        <p class="srcnote" style="margin-top:12px">
-          الترتيب الناتج بأوزانك:
-          <span id="rankline" class="ltr mono" dir="ltr" style="display:block;margin-top:6px"></span>
-        </p>
+        <div class="sec-desc" style="margin:0;font-size:12.5px">
+          انقر على أي بطاقة حلقة أدناه لتعيينها كإصدار مبروز (<span class="ltr">A</span>) ومقارنتها فوريًا مع (<span class="ltr">B</span>).
+        </div>
+      </div>
+      <div class="cmp-grid" id="cmpGrid"></div>
+    </div>
+
+    <!-- Score Rings -->
+    <div class="rings-grid" id="rings"></div>
+  </section>
+
+  <!-- ============ SECTION 2: GROWTH & BUDGET CHARTS ============ -->
+  <section id="charts" aria-labelledby="h-charts">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">02 &middot; منحنيات التطور والميزانيات</div>
+        <h2 id="h-charts">تراكم الاختبارات وانضباط حجم الثنائي عبر الزمن</h2>
+      </div>
+    </div>
+
+    <div class="charts-two">
+      <div class="card chart-card">
+        <div class="chart-head">
+          <div>
+            <h3>نمو الفحوص الآلية (<span class="ltr">v0.7.0 → v0.13.0</span>)</h3>
+            <div class="chart-sub">أعمدة مكدّسة — انقر على أي عمود لاختيار إصداره</div>
+          </div>
+          <div class="chart-legend">
+            <span><i class="swatch" style="background:var(--accent)"></i>Rust</span>
+            <span><i class="swatch" style="background:var(--sky)"></i>Vitest</span>
+            <span><i class="swatch" style="background:var(--violet)"></i>Playwright E2E</span>
+          </div>
+        </div>
+        <div class="svg-box"><svg id="testsChart" viewBox="0 0 600 240" role="img" aria-label="مخطط نمو الاختبارات الآلية من v0.7.0 إلى v0.13.0"></svg></div>
+        <div class="chart-note">
+          العدّ يشمل الفحوص الفاعلة في <code>cargo test --workspace --locked</code> + <code>vitest</code> + <code>playwright</code>
+          (منذ <span class="ltr">v0.10.2</span> يوجد أيضًا اختبار قياس أداء معزول بـ <code>#[ignore]</code> لقياس تسريع العدسة <span class="num">131×</span>).
+        </div>
       </div>
 
+      <div class="card chart-card">
+        <div class="chart-head">
+          <div>
+            <h3>حجم ثنائي الواجهة مقابل بوابة السقف</h3>
+            <div class="chart-sub">الخط المتقطّع يوضح سقف <span class="num">10.0M</span> ثم قرار <span class="ltr">AP-b</span> برفعه إلى <span class="num">10.5M</span> في <span class="ltr">v0.10.0</span></div>
+          </div>
+          <div class="chart-legend">
+            <span><i class="swatch" style="background:var(--sky)"></i>منفذ CI</span>
+            <span><i class="swatch" style="background:var(--amber)"></i>بناء محلي</span>
+            <span><i class="swatch" style="background:var(--red)"></i>سقف البوابة</span>
+          </div>
+        </div>
+        <div class="svg-box"><svg id="sizeChart" viewBox="0 0 600 240" role="img" aria-label="مخطط حجم ثنائي الواجهة مقارنة ببوابة السقف"></svg></div>
+        <div class="chart-note">
+          في <span class="ltr">v0.13.0</span> بلغ الثنائي المحلي <span class="num">10,376,744 B</span> (هامش <span class="num">123.3 KB</span> تحت البوابة).
+          تمييز نقاط <b>منفذ CI</b> عن <b>البناء المحلي</b> يحافظ على صدق المقارنة لأن بناء <span class="ltr">clang+native</span> المحلي يزيد عادة ~<span class="num">30 KB</span> عن حاوية CI.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SECTION 3: RADAR & INTERACTIVE WEIGHTS ============ -->
+  <section id="radar-sec" aria-labelledby="h-radar">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">03 &middot; الرادار وتخصيص الأوزان</div>
+        <h2 id="h-radar">الميزان الخماسي الحيّ</h2>
+      </div>
+      <div class="sec-desc">عدّل أوزان المحاور أو اختر ملف أولوية جاهزًا — كل الحلقات وترتيب الإصدارات تُعاد حسابها لحظيًا.</div>
+    </div>
+
+    <div class="radar-grid">
       <div class="card radar-card">
-        <h3>خماسي المحاور — كل الإصدارات</h3>
-        <svg id="radar" viewBox="0 0 560 440" role="img" aria-label="رسم خماسي يقارن سبعة إصدارات على خمسة محاور؛ حدد إصدارًا في الأعلى ليبرز"></svg>
-        <div class="leg" id="radarleg" role="group" aria-label="إظهار أو إخفاء إصدار في الرسم"></div>
+        <svg id="radar" viewBox="0 0 580 430" role="img" aria-label="رادار خماسي يقارن المحاور الخمسة بين الإصدارات"></svg>
+        <div class="radar-leg" id="radarleg"></div>
+      </div>
+
+      <div class="card weights-card">
+        <div style="font-size:13px;font-weight:700;margin-bottom:8px">قوالب أوزان سريعة:</div>
+        <div class="preset-bar" id="weightPresets">
+          <button type="button" class="pill" data-preset="balanced" aria-pressed="true">متوازن (افتراضي)</button>
+          <button type="button" class="pill" data-preset="security" aria-pressed="false">أولوية الأمان</button>
+          <button type="button" class="pill" data-preset="perf" aria-pressed="false">أولوية الأداء</button>
+          <button type="button" class="pill" data-preset="ux" aria-pressed="false">أولوية التجربة</button>
+        </div>
+
+        <div id="weights"></div>
+
+        <div class="wfoot">
+          <span>مجموع الأوزان: <b class="num" id="wsum">100%</b></span>
+          <button type="button" class="top-btn" id="wreset">إعادة الافتراضي</button>
+        </div>
+
+        <div class="rank-strip">
+          <strong>الترتيب الحيّ وفق أوزانك الحالية:</strong>
+          <div id="rankline" class="ltr"></div>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- ============ axes detail ============ -->
+  <!-- ============ SECTION 4: 5 AXES BREAKDOWN ============ -->
   <section id="axes" aria-labelledby="h-axes">
-    <div class="kicker"><b>02</b> المحاور</div>
-    <h2 id="h-axes">المحاور واحدة واحدة — المعادلة والحقائق</h2>
-    <p class="sub">كل بطاقة تُظهر جُمل البناء: المدخلات الخام، منذ أي إصدار وُجِد كل بند، وكيف يُحسب الرقم. قوائم البناء تقيس بها كل الإصدارات على نفس الميزان.</p>
-    <div class="axes" id="axesGrid" style="margin-top: var(--gap-4)"></div>
-  </section>
-
-  <!-- ============ timeline ============ -->
-  <section id="timeline" aria-labelledby="h-timeline">
-    <div class="kicker"><b>03</b> الخط الزمني</div>
-    <h2 id="h-timeline">ما الذي تغيّر فعلًا في كل إصدار</h2>
-    <div class="tl" id="tl">
-      <div class="node reveal">
-        <h3><span class="v ltr">v0.7.0</span> نواة الطرفية</h3>
-        <div class="date">2026-10-16 · CLI + TUI · 164 اختبار Rust</div>
-        <ul>
-          <li>بحث وتثبيت وإزالة وترقية وتنظيف وتحديث كاش — <b>لمسة مستخدم واحدة</b> عبر <span class="ltr">libalpm</span>.</li>
-          <li><span class="ltr">readonly</span> + تأكيد قبل الأوامر الخطرة (أصل الأمان) — وعبارات إنسانية لا أكواد (أصل الشفافية).</li>
-          <li>مراجعة PKGBUILD داخل TUI — الأصل الذي لحق به الـ GUI لاحقًا.</li>
-        </ul>
+    <div class="sec-head">
+      <div>
+        <div class="kicker">04 &middot; تشريح المحاور الخمسة</div>
+        <h2 id="h-axes">معادلات شفافة وقوائم تحقق موثّقة بتاريخ الدخول</h2>
       </div>
-      <div class="node reveal">
-        <h3><span class="v ltr">v0.8.0</span> وُلدت الواجهة</h3>
-        <div class="date">2026-10-18 · 172 Rust + 32 e2e + 23 vitest · 12 فحص a11y</div>
-        <ul>
-          <li>بحث متدرّج (repo → AUR → Flatpak) يرسم الـ<b>repo أولًا</b> مع حارس أجيال وواجهة تُلغي الزائد.</li>
-          <li>عمليات بتأكيد + تقدم + إلغاء، أخبار وإحصاءات، وسمات <span class="ltr">light/dark/system</span>.</li>
-          <li>عقد boot-smoke يعلن واجهة ميتة بدل نجاح كاذب (<span class="ltr">exit 3</span> — أُصحيح وأُعيد وسمه بعد اكتشاف عيب في أول تاربول).</li>
-          <li>بدأت تكلفة الواجهة: أول ظهور <b>انتظار أعمى <span class="ltr num">~1.1s</span></b> (تهيئة webkit) بلا أي إشارة.</li>
-        </ul>
-      </div>
-      <div class="node reveal">
-        <h3><span class="v ltr">v0.9.0</span> الوعي والأمان الحدودي</h3>
-        <div class="date">2026-10-27 · 183 Rust + 35 e2e · واجهة منفذة <span class="ltr">9,937,024 B</span></div>
-        <ul>
-          <li><b>تراي نظامي</b> بشارة تحديثات، يفشل بأمان عند غياب <span class="ltr">libayatana-appindicator</span>.</li>
-          <li>فتح روابط الحزم بعد <b>تحقق Rust</b>: <span class="ltr">https</span> فقط، حظر بيانات الاعتماد والمحارف الضابطة وسقف <span class="ltr">2048B</span> — ويُسجَّل {الاسم، المضيف} فقط.</li>
-          <li>مراجعة PKGBUILD داخل الواجهة (cache-first + جلب محدود 60s) — <span class="ltr">display-only</span> بلا زر بناء.</li>
-          <li>CSP صارمة مع كعب التمرير مضروبًا بهاش، وطلّة ترقيق: <span class="ltr">vite devUrl</span> بلا <span class="ltr">custom-protocol</span> = باب شبح اكتُشف وأُغلق بعقد الـ smoke.</li>
-        </ul>
-      </div>
-      <div class="node reveal">
-        <h3><span class="v ltr">v0.9.1</span> الشفافية أولًا</h3>
-        <div class="date">2026-10-27 · 185 Rust + 36 e2e + 28 vitest · واجهة منفذة <span class="ltr">9,947,480 B</span></div>
-        <ul>
-          <li><b>لا فشل صامتًا</b>: أخطاء AUR تصل بواجهة إنسانية (<span class="ltr">"AUR RPC unreachable (offline?)"</span>، <span class="ltr">HTTP n</span>…) وعقد fail-open لم يُمس.</li>
-          <li><b>شارة «AUR checked Xm ago»</b> — الأرقام تعلن عن عمرها.</li>
-          <li><b>splash للإطلاق البارد</b>: هوية + مؤشر تقدم فوريًا (~0.2s) بدل نافذة فارغة، وحارس Rust كاشف يمنع «نافذة تختفي للأبد».</li>
-          <li>إبراز PKGBUILD عبر محلّل <b>بلا اعتماديات</b> بعقد عدم الفقدان: الألوان لا تغيّر بايت واحد مما تراجعه.</li>
-        </ul>
-      </div>
-      <div class="node reveal">
-        <h3><span class="v ltr">v0.9.2</span> بوابات لا ميزات</h3>
-        <div class="date">2026-10-29 · 189 Rust + 36 e2e + 28 vitest</div>
-        <ul>
-          <li><b>بوابة الحجم تعطل الإصدار</b>: تجاوز سقف <span class="ltr">10,000,000 B</span> يفشل الإصدار عند البواب — لا ينشر ولا يُمرَّر.</li>
-          <li><b>exit 4</b>: أول IPC بعد ميزانية <span class="ltr">3s</span> = فشل صريح؛ عقد الـ smoke يعلن تدهور التشغيل بدل حمله بصمت.</li>
-          <li><b>بلا هدر بناء</b>: أول بناء <span class="ltr">-p pakmap</span> فقط — الواجهة لا تُصرَّف مرة بلا ميزة ثم مرة معها.</li>
-        </ul>
-      </div>
-      <div class="node reveal">
-        <h3><span class="v ltr">v0.9.3</span> تحصين وبوابات نشر</h3>
-        <div class="date">2026-10-31 · 236 Rust + 36 e2e + 35 vitest · واجهة منفذة <span class="ltr">9,982,368 B</span></div>
-        <ul>
-          <li><b>بوابة الروابط صارت شريطًا واحدًا</b>: أخبار الحزم وحزمها عبر بوابة <span class="ltr">open_package_url</span> نفسها، والروابط غير الآمنة تُعطَّل داخل شاشة الأخبار، والمحاكي في E2E يعكس الظرف <span class="ltr">invalid_url</span>.</li>
-          <li><b>تثبيت وتحميل آمنان</b>: <span class="ltr">install.sh</span> بتحميل https-only وتحقق من مظفرة الأصول، وسقوف على كل أجسام الشبكة (تدفقات AUR)، وإغلاق ثغرة إعادة توجيه <span class="ltr">wget</span>.</li>
-          <li><b>نشر fail-closed</b>: حارس AUR قبل الوسم + <span class="ltr">SECURITY.md</span> + عقد نسخة واحدة عبر <span class="ltr">version-sync</span> — و<span class="ltr">SHASUMS256.txt</span> صار أصل إصدار معلنًا.</li>
-          <li><b>معركة السقف</b>: بناء كشف <span class="ltr">10,134,344 B</span> → جذر السبب (شجرة <span class="ltr">toml::Value</span> سحبت رفقاء serde إلى الوصلة) → إصلاح استرجع ‎−122KB‎ → معايرة محاكاة → نفذ <b><span class="ltr">9,982,368</span></b> (‎+17.6KB‎ تحت البوابة).</li>
-        </ul>
-      </div>
-      <div class="node cur reveal">
-        <h3><span class="v ltr">v0.9.4</span> <span class="badge">الآن</span> تنظيف بضمانات</h3>
-        <div class="date">2026-11-01 · 242 Rust (217 CLI/lib + 25 GUI) + 36 e2e + 35 vitest</div>
-        <ul>
-          <li><b>تنظيف حقيقي، ضمانات أكبر</b>: واجهة <span class="ltr">SourceBackend</span> ومكيِّفُها <span class="ltr">FlatpakBackend</span> حُذفتا (استعمال <span class="ltr">Flatpak</span> وحيد)، وآخر <span class="ltr">allow(dead_code)</span> في المستودع زال.</li>
-          <li><b>ممر pager واحد</b>: <span class="ltr">pager_plan/show_in_pager</span> أبدلا كتلتين مفترقتين في مُثبِّت AUR — <b>spawn واحد</b> مفروض باختبار حارس، و<span class="ltr">ForeignOwner</span> تسمية تخبر أن الحارس يفحص <b>مالكًا</b> لا مجلدًا.</li>
-          <li><b>العقد المنشور صار اختبارًا</b>: ملف حالات مشتركة (33) تقرؤه شيفرة Rust وقيمات vitest معًا — البوابة هي المرجع، وأربعة انحرافات في المحاكي أُغلقت أولًا (قياس البايت، تطبيع الشرطات العكسية، المضيف الغائب، محارف المضيف الممنوعة).</li>
-          <li><b>صفر بايت تغيَّر في المنفذ</b>: البايت نفسه في الوسمين (<span class="ltr">9,982,368</span>) — <span class="ltr">fat LTO</span> استوعب التنظيف؛ ومراجعة على محورين (معايير/مواصفة) جلست إصلاحاتها المجرّبة — إصدار تنظيف كما وُعد.</li>
-        </ul>
+      <div class="sec-desc">
+        كل محور يحسب درجات كل الوسوم من القائمة النهائية ذاتها — لا معيار مزدوج بين إصدار قديم وجديد.
+        العلامة <span class="ok">✓</span> تعني وجود البند في الإصدار المبروز (<span class="ltr" id="lblA">v0.13.0</span>).
       </div>
     </div>
+
+    <div class="axes-grid" id="axesGrid"></div>
   </section>
 
-  <!-- ============ raw data ============ -->
+  <!-- ============ SECTION 5: TIMELINE ============ -->
+  <section id="timeline" aria-labelledby="h-time">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">05 &middot; الخط الزمني الكامل</div>
+        <h2 id="h-time">قصة التطور من <span class="ltr">v0.7.0</span> إلى <span class="ltr">v0.13.0</span></h2>
+      </div>
+      <div class="pill-bar" id="eraFilters" role="group" aria-label="تصفية الخط الزمني">
+        <button type="button" class="pill" data-era="all" aria-pressed="true">الكل (15)</button>
+        <button type="button" class="pill" data-era="modern" aria-pressed="false">عصر v0.10–v0.13 (8)</button>
+        <button type="button" class="pill" data-era="found" aria-pressed="false">عصر التأسيس v0.7–v0.9 (7)</button>
+      </div>
+    </div>
+
+    <div class="timeline" id="timelineList"></div>
+  </section>
+
+  <!-- ============ SECTION 6: RAW METRICS TABLE ============ -->
   <section id="raw" aria-labelledby="h-raw">
-    <div class="kicker"><b>04</b> الأرقام الخام</div>
-    <h2 id="h-raw">مصدر كل ما فوق</h2>
-    <div class="card tbl-card" id="rawcard" tabindex="0" role="region" aria-label="جدول الأرقام الخام — قابل للتمرير الأفقي">
+    <div class="sec-head">
+      <div>
+        <div class="kicker">06 &middot; الجدول الخام المرجعي</div>
+        <h2 id="h-raw">مصدر كل رقم في هذه الصفحة</h2>
+      </div>
+      <div class="sec-desc">قابل للتمرير الأفقي — العمود الأخضر يبرز الإصدار <span class="ltr">A</span> والعمود الأزرق يبرز إصدار المقارنة <span class="ltr">B</span>.</div>
+    </div>
+
+    <div class="card tbl-card" tabindex="0" role="region" aria-label="جدول الأرقام الخام القابل للتمرير الأفقي">
       <table>
-        <caption>مقاييس منفذة/مكتتبة لكل إصدار — كل قيمة قابلة للتشغيل أو الإعادة من الوسوم والمستودع. التمرير الأفقي بالسحب أو بأسهم لوحة المفاتيح داخل المستقبل متاح.</caption>
-        <thead>
-          <tr><th scope="col">المقياس</th><th scope="col" class="ltr">v0.7.0</th><th scope="col" class="ltr">v0.8.0</th><th scope="col" class="ltr">v0.9.0</th><th scope="col" class="ltr">v0.9.1</th><th scope="col" class="ltr">v0.9.2</th><th scope="col" class="ltr">v0.9.3</th><th scope="col" class="ltr">v0.9.4</th></tr>
-        </thead>
+        <thead id="rawhead"></thead>
         <tbody id="rawbody"></tbody>
       </table>
       <p class="srcnote">
-        المصادر: عدّ <span class="ltr">#[test]</span> من الوسوم؛ تواريخها من <span class="ltr">git for-each-ref</span>؛
-        أصول الإصدارات من <span class="ltr">GitHub API</span>؛ بايتات ثنائيات الواجهة المنفذة مستخرجة من التاربول المنشور نفسه لكل وسم؛
-        الميزانيات الزمنية من <span class="ltr">docs/gui-architecture.md §Runtime budgets</span>.
+        <b>المصادر الموثّقة:</b>
+        تواريخ الوسوم من <code>git for-each-ref</code>؛ عدّ اختبارات Rust وVitest وPlaywright وaxe من شجرة كل وسم وسجل <code>context.md</code>؛
+        بايتات التاربولات وثنائيات CI من سجلات <code>Shipped QA</code>؛ بايتات <code>v0.11.0</code> و<code>v0.13.0</code> موسومة صراحةً بـ «محلي» لتمييزها عن بناء حاوية CI؛
+        الميزانيات الزمنية من <code>docs/gui-architecture.md</code>.
       </p>
     </div>
   </section>
-</main>
 
-<footer>
-  <div class="wrap">
-    <span>تاريخ التوليد: <span class="ltr num" id="today"></span> · من بيانات <span class="ltr mono">kenjaku-dev/pakmap</span></span>
-    <span>ملف واحد · بلا تبعيات · بلا شبكة — افتحه على أي جهاز</span>
-  </div>
-</footer>
+  <footer>
+    <span>آخر تحديث للبيانات: <span class="num">2026-12-08</span> · مستودع <span class="ltr mono">kenjaku-dev/pakmap</span></span>
+    <span>ملف واحد ذاتي الاحتواء · بلا تبعيات خارجية · يعمل بلا إنترنت</span>
+  </footer>
+</main>
 
 <script>
 "use strict";
-/* يُعلن أن السكربت يعمل — الـ CSS الوحيد الذي يخفي شيئًا (.reveal) يرتبط به */
-document.documentElement.classList.add("js");
-/* ============================================================================
-   البيانات — كل الأرقام من المستودع (وسوم/أصول/ميزانيات موثقة). لا أرقام مخترعة.
-   ============================================================================ */
-var VR = ["v0.7.0", "v0.8.0", "v0.9.0", "v0.9.1", "v0.9.2", "v0.9.3", "v0.9.4"];
-function vi(v) { return VR.indexOf(v); }
-function total(r) { return r.rust + (r.e2e || 0) + (r.vitest || 0); }
 
+/* ============================================================================
+   1. GROUND-TRUTH DATASET — ALL 15 RELEASES (v0.7.0 -> v0.13.0)
+   Every count & byte value verified from git tags, context.md & target/release.
+   ============================================================================ */
 var RAW = [
   {
-    v: "v0.7.0", era: "CLI + TUI",
-    rust: 164, e2e: 0, vitest: 0, axe: 0,
-    guiTar: null, cliTar: 2588961,
-    feedback: "فوري في الطرفية",
-    shippedBytes: null, fb: 100, enforce: 100,
-    shasums: false, guard: false, current: false,
+    v: "v0.7.0", date: "2026-10-16", era: "CLI + TUI (أداء W-Z)", group: "found", milestone: true,
+    rust: 164, rustCli: 164, rustGui: 0, e2e: 0, vitest: 0, axe: 0,
+    guiBytes: null, sizeKind: null, gateBytes: null, guiTar: null, cliTar: 2588961,
+    feedback: "فوري في الطرفية", fb: 100, enforce: 100, perfBonus: 0,
+    shasums: false, guard: false, catalogKeys: 0,
+    notes: [
+      "<b>أول إصدار باسم pakmap</b>: قفزة أداء شاملة (W–Z) — قراءة فهرس Flatpak AppStream محليًا (~150ms بدل 3.4s)، وإحماء مسبح AUR (~320ms).",
+      "<b>بثّ متدرّج في TUI</b>: نتائج المستودع الرسمي تظهر أولًا فور جهوزيتها مع حارس جيل يمنع اختلاط عمليات البحث."
+    ]
   },
   {
-    v: "v0.8.0", era: "GUI أولى",
-    rust: 172, e2e: 32, vitest: 23, axe: 12,
-    guiTar: 3996919, cliTar: 2827834,
-    feedback: 'انتظار أعمى <span class="ltr num">~1.1s</span>',
-    shippedBytes: 9407456, fb: 0, enforce: 40,
-    shasums: false, guard: false, current: false,
+    v: "v0.8.0", date: "2026-10-18", era: "أول واجهة سطح مكتب", group: "found", milestone: true,
+    rust: 172, rustCli: 164, rustGui: 8, e2e: 32, vitest: 23, axe: 12,
+    guiBytes: 9407456, sizeKind: "CI", gateBytes: 10000000, guiTar: 3996919, cliTar: 2827834,
+    feedback: "انتظار أعمى ~1.1s", fb: 0, enforce: 40, perfBonus: 0,
+    shasums: false, guard: false, catalogKeys: 0,
+    notes: [
+      "<b>ولادة pakmap-gui بـ Tauri 2</b>: واجهة React 19 + Tailwind 4 تستهلك مكتبة pakmap مباشرة بلا تكرار منطق.",
+      "<b>صلاحيات آمنة</b>: لا تشغيل كـ root أبدًا — عمليات pacman عبر pkexec/polkit وFlatpak بنطاق المستخدم، مع بوابة smoke (exit 3) و32 اختبار E2E و12 فحص axe."
+    ]
   },
   {
-    v: "v0.9.0", era: "تراي + فتح روابط",
-    rust: 183, e2e: 35, vitest: 23, axe: 12,
-    guiTar: 4217009, cliTar: 2828820,
-    feedback: 'انتظار أعمى <span class="ltr num">~1.1s</span>',
-    shippedBytes: 9937024, fb: 0, enforce: 40,
-    shasums: false, guard: false, current: false,
+    v: "v0.9.0", date: "2026-10-27", era: "تراي + PKGBUILD + CSP", group: "found", milestone: false,
+    rust: 183, rustCli: 164, rustGui: 19, e2e: 35, vitest: 23, axe: 12,
+    guiBytes: 9937024, sizeKind: "CI", gateBytes: 10000000, guiTar: 4217009, cliTar: 2828820,
+    feedback: "انتظار أعمى ~1.1s", fb: 0, enforce: 40, perfBonus: 0,
+    shasums: false, guard: false, catalogKeys: 0,
+    notes: [
+      "<b>مراجعة PKGBUILD داخل الواجهة</b> (cache-first + جلب محدود 60s) بصيغة عرض فقط ومُهرَّبة HTML.",
+      "<b>تراي يصمد بلا libayatana</b> عبر catch_unwind، مع سياسة CSP صارمة بهاش SHA-256 وبوابة open_package_url الموحّدة."
+    ]
   },
   {
-    v: "v0.9.1", era: "splash + شفافية",
-    rust: 185, e2e: 36, vitest: 28, axe: 12,
-    guiTar: 4223992, cliTar: 2829674,
-    feedback: 'هوية فورية <span class="ltr num">~0.2s</span> ثم الواجهة <span class="ltr num">~1.1s</span>',
-    shippedBytes: 9947480, fb: 95, enforce: 40,
-    shasums: false, guard: false, current: false,
+    v: "v0.9.1", date: "2026-10-27", era: "splash + شفافية AUR", group: "found", milestone: false,
+    rust: 185, rustCli: 166, rustGui: 19, e2e: 36, vitest: 28, axe: 12,
+    guiBytes: 9947480, sizeKind: "CI", gateBytes: 10000000, guiTar: 4223992, cliTar: 2829674,
+    feedback: "هوية ~0.2s ثم ~1.1s", fb: 95, enforce: 40, perfBonus: 0,
+    shasums: false, guard: false, catalogKeys: 0,
+    notes: [
+      "<b>نافذة splash بلا جافاسكربت (~0.2s)</b> تزيل الفراغ البصري عند الإقلاع مع حارس 5s في Rust يمنع بقاء النافذة مخفية.",
+      "<b>إنهاء الفشل الصامت لـ AUR</b>: أخطاء aur_err تظهر بعبارات إنسانية وشارة «آخر فحص»، وتلوين PKGBUILD بمحلل بلا تبعيات يحفظ البايتات حرفيًا."
+    ]
   },
   {
-    v: "v0.9.2", era: "بوابات لا ميزات",
-    rust: 189, e2e: 36, vitest: 28, axe: 12,
-    guiTar: 4221768, cliTar: 2829676,
-    feedback: 'هوية فورية <span class="ltr num">~0.2s</span> + ميزانية أول IPC <span class="ltr num">3s</span> مفروضة',
-    shippedBytes: 9948144, fb: 95, enforce: 70,
-    shasums: false, guard: false, current: false,
+    v: "v0.9.2", date: "2026-10-29", era: "بوابات الحجم و exit 4", group: "found", milestone: false,
+    rust: 189, rustCli: 166, rustGui: 23, e2e: 36, vitest: 28, axe: 12,
+    guiBytes: 9948144, sizeKind: "CI", gateBytes: 10000000, guiTar: 4221768, cliTar: 2829676,
+    feedback: "هوية ~0.2s + ميزانية 3s", fb: 95, enforce: 70, perfBonus: 0,
+    shasums: false, guard: false, catalogKeys: 0,
+    notes: [
+      "<b>بوابة حجم صارمة في CI</b> تفشل الإصدار عند تجاوز السقف، ورمز خروج <b>exit 4</b> يكشف تدهور أول IPC بعد 3 ثوانٍ."
+    ]
   },
   {
-    v: "v0.9.3", era: "تحصين + بوابات نشر",
-    rust: 236, e2e: 36, vitest: 35, axe: 12,
-    guiTar: 4237114, cliTar: 2849641,
-    feedback: 'هوية فورية <span class="ltr num">~0.2s</span> + الميزانية تُنفَّذ في CI الإصدار',
-    shippedBytes: 9982368, fb: 95, enforce: 100,
-    shasums: true, guard: true, current: false,
+    v: "v0.9.3", date: "2026-10-31", era: "تحصين + SHASUMS", group: "found", milestone: false,
+    rust: 236, rustCli: 211, rustGui: 25, e2e: 36, vitest: 35, axe: 12,
+    guiBytes: 9982368, sizeKind: "CI", gateBytes: 10000000, guiTar: 4237114, cliTar: 2849641,
+    feedback: "هوية ~0.2s + بوابة CI 3s", fb: 95, enforce: 100, perfBonus: 0,
+    shasums: true, guard: true, catalogKeys: 0,
+    notes: [
+      "<b>تحصين شامل (+54 فحصًا)</b>: توحيد كل الروابط عبر بوابة Rust، نشر SHASUMS256.txt، حارس AUR قبل النشر، وSECURITY.md.",
+      "<b>استعادة 122KB من حجم الثنائي</b> بعد إزالة سحب toml::Value الزائد ليبقى تحت السقف بـ 17.6KB."
+    ]
   },
   {
-    v: "v0.9.4", era: "تنظيف بضمانات",
-    rust: 242, e2e: 36, vitest: 35, axe: 12,
-    guiTar: 4237284, cliTar: 2849787,
-    feedback: 'هوية فورية <span class="ltr num">~0.2s</span> + الميزانية تُنفَّذ في CI الإصدار',
-    shippedBytes: 9982368, fb: 95, enforce: 100,
-    shasums: true, guard: true, current: true,
+    v: "v0.9.4", date: "2026-11-01", era: "تنظيف بعقد مشترك", group: "found", milestone: true,
+    rust: 242, rustCli: 217, rustGui: 25, e2e: 36, vitest: 35, axe: 12,
+    guiBytes: 9982368, sizeKind: "CI", gateBytes: 10000000, guiTar: 4237284, cliTar: 2849787,
+    feedback: "هوية ~0.2s + بوابة CI 3s", fb: 95, enforce: 100, perfBonus: 0,
+    shasums: true, guard: true, catalogKeys: 0,
+    notes: [
+      "<b>العقد المشترك صار اختبارًا تنفيذيًا</b>: ملف urlGateCases.json (33 حالة) يُفحص من Rust وVitest معًا، وإزالة آخر طبقة وسيطة ميتة بلا زيادة بايت واحد."
+    ]
   },
+  {
+    v: "v0.10.0", date: "2026-11-04", era: "محرك الإعدادات الموحّد", group: "modern", milestone: true,
+    rust: 317, rustCli: 286, rustGui: 31, e2e: 50, vitest: 60, axe: 12,
+    guiBytes: 10085968, sizeKind: "CI", gateBytes: 10500000, guiTar: 4287604, cliTar: 2921161,
+    feedback: "هوية ~0.2s + D1 قبل الرسم", fb: 95, enforce: 100, perfBonus: 5,
+    shasums: true, guard: true, catalogKeys: 66,
+    notes: [
+      "<b>محرك إعدادات موحّد (66 مفتاحًا)</b>: كتالوج واحد يخدم pakmap config وواجهة Settings ومودال S في TUI، مع كاتب ذري يحفظ التعليقات وبصمة كشف التعارض.",
+      "<b>حقن ثيم D1 قبل أول رسم</b> مع 4 هاشات SHA-256 في CSP، وتوليد docs/settings.md آليًا، وقرار AP-b برفع بوابة حجم GUI إلى 10.5M (+114 فحصًا جديدًا)."
+    ]
+  },
+  {
+    v: "v0.10.1", date: "2026-11-08", era: "عدسة TUI (F/T) + تحديثات", group: "modern", milestone: false,
+    rust: 405, rustCli: 374, rustGui: 31, e2e: 50, vitest: 60, axe: 12,
+    guiBytes: 10089424, sizeKind: "CI", gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "هوية ~0.2s + بوابة CI 3s", fb: 95, enforce: 100, perfBonus: 10,
+    shasums: true, guard: true, catalogKeys: 67,
+    notes: [
+      "<b>إعادة بناء منظومة TUI (+88 اختبار Rust)</b>: خريطة مفاتيح موحّدة keys.rs، شريط المراحل المتدرّج في تبويب التحديثات، عدسة تصفية F وفرز T بلا تعديل القائمة الأصلية، ونسخ y عبر OSC 52."
+    ]
+  },
+  {
+    v: "v0.10.2", date: "2026-11-08", era: "تنظيف + تسريع العدسة 131×", group: "modern", milestone: false,
+    rust: 409, rustCli: 378, rustGui: 31, e2e: 50, vitest: 60, axe: 12,
+    guiBytes: 10086864, sizeKind: "CI", gateBytes: 10500000, guiTar: 4287420, cliTar: 2933594,
+    feedback: "هوية ~0.2s + عدسة 131×", fb: 95, enforce: 100, perfBonus: 35,
+    shasums: true, guard: true, catalogKeys: 67,
+    notes: [
+      "<b>تسريع عرض العدسة 131×</b> (من 19.07µs إلى 145ns لكل إطار) بتخزين مؤقت مربوط ببصمة الحالة، وحذف 6 دوال ميتة وبوابة dead_code_gate وتبعية url اليتيمة في الواجهة."
+    ]
+  },
+  {
+    v: "v0.10.3", date: "2026-11-10", era: "إكمالات + man + --info", group: "modern", milestone: false,
+    rust: 420, rustCli: 389, rustGui: 31, e2e: 50, vitest: 60, axe: 12,
+    guiBytes: null, sizeKind: null, gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "هوية ~0.2s + بوابة CI 3s", fb: 95, enforce: 100, perfBonus: 35,
+    shasums: true, guard: true, catalogKeys: 67,
+    notes: [
+      "<b>تكامل نظامي لسطر الأوامر</b>: توليد إكمالات bash/zsh/fish وصفحة man pakmap.1 آليًا من clap، وأمر --info PKG للبحث العابر للمصادر، وقالب PKGBUILD للطرفية."
+    ]
+  },
+  {
+    v: "v0.11.0", date: "2026-11-21", era: "IPC غير متزامن + Debug + صيانة", group: "modern", milestone: true,
+    rust: 467, rustCli: 430, rustGui: 37, e2e: 50, vitest: 63, axe: 12,
+    guiBytes: 10206976, sizeKind: "محلي", gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "هوية ~0.2s + خيط واجهة حر", fb: 95, enforce: 100, perfBonus: 80,
+    shasums: true, guard: true, catalogKeys: 71,
+    notes: [
+      "<b>إنهاء تجمّد الواجهة بـ spawn_blocking</b>: نقل get_updates / get_news / get_stats / package_info إلى مسبح الخيوط مع بوابة انحراف command_context.rs.",
+      "<b>تنظيف دوري لكاش AUR عند الإقلاع</b>، وتقرير --clean --json، ومجموعة إعدادات Debug للتسجيل، وتشديد install.sh ليفشل مغلقًا عند غياب SHASUMS256.txt."
+    ]
+  },
+  {
+    v: "v0.11.1", date: "2026-11-22", era: "دمج AppImage وتحصينه", group: "modern", milestone: true,
+    rust: 511, rustCli: 473, rustGui: 38, e2e: 55, vitest: 69, axe: 12,
+    guiBytes: null, sizeKind: null, gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "هوية ~0.2s + 9 أوامر async", fb: 95, enforce: 100, perfBonus: 85,
+    shasums: true, guard: true, catalogKeys: 72,
+    notes: [
+      "<b>دمج محلي لـ AppImage بلا تنفيذ الملف أبدًا</b>: فحص إزاحة Type-2 ELF، قراءة unsquashfs -lls/-cat بلا فك على القرص، تجاهل Exec=، تخزين 0600→0700، قفل flock، وSHA-256 إلزامي مع حظر SSRF (+38 اختبار تحصين و5 E2E)."
+    ]
+  },
+  {
+    v: "v0.12.0", date: "2026-11-23", era: "نهضة TUI الخماسية", group: "modern", milestone: true,
+    rust: 556, rustCli: 518, rustGui: 38, e2e: 55, vitest: 69, axe: 12,
+    guiBytes: 10367464, sizeKind: "CI", gateBytes: 10500000, guiTar: 4492834, cliTar: 3111878,
+    feedback: "هوية ~0.2s + TUI خماسي", fb: 95, enforce: 100, perfBonus: 90,
+    shasums: true, guard: true, catalogKeys: 78,
+    notes: [
+      "<b>نهضة TUI عبر 5 مراحل (+45 اختبار Rust)</b>: تباين WCAG مقاس آليًا، أعمدة متراصة، طقم رموز موحّد ASCII/Unicode، دعم 60×14 حتى 200×50، و78 مفتاح إعدادات موثّق."
+    ]
+  },
+  {
+    v: "v0.13.0", date: "2026-12-08", era: "تحصين + ثورة تصميم GUI", group: "modern", milestone: true, current: true,
+    rust: 558, rustCli: 520, rustGui: 38, e2e: 59, vitest: 71, axe: 13,
+    guiBytes: 10376744, sizeKind: "محلي", gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "هوية ~0.2s + تجربة v0.13", fb: 95, enforce: 100, perfBonus: 100,
+    shasums: true, guard: true, catalogKeys: 79,
+    notes: [
+      "<b>تحصين النظام وبناء أنظف</b>: DirBuilder::mode(0o700) لمجلدات خاصة آمنة تحت أي umask، تثبيت AWS_LC_SYS_USE_SYSTEM=0 في Makefile، مزامنة pakmap-gui في version-sync.sh، و0 تحذيرات ESLint، وتسريع Vitest (isolate: false → ~8s).",
+      "<b>ثورة تصميم وتجربة GUI + theme.preset (79 مفتاحًا)</b>: خطّان متناغمان (sans + mono)، شريط علوي موحّد h-12، لوحة أوامر Ctrl+K، فرز (Relevance/Name/Votes/Popularity)، طيّ مجموعات المصادر، تصفح المثبتات واليتامى بلا نص بحث، تحديث قسري Re-check، وقائمة يتامى تفاعلية مع 13 فحص axe (WCAG 2.1 AA)."
+    ]
+  }
 ];
 
-/* المعادلات. قوائم الأمان/التجربة/الشفافية تحمل تاريخ دخول كل بند — الدرجة
-   = (عدد البنود الموجودة في هذا الإصدار) ÷ (طول القائمة الحالية) × 100.
-   نفس البطاقة تقيس الوسمين القديم والجديد — لا ميزان مزدوج. */
+var VR = RAW.map(function (r) { return r.v; });
+function vi(v) { return VR.indexOf(v); }
+function total(r) { return r.rust + (r.e2e || 0) + (r.vitest || 0); }
+var MAX_TOTAL = total(RAW[RAW.length - 1]); // 688
+
+/* ============================================================================
+   2. FIVE FAIR AXES — SAME RULER ACROSS ALL 15 RELEASES
+   ============================================================================ */
 var AXES = [
   {
     key: "reliability", name: "الموثوقية", color: "var(--accent)",
-    formula: "(rust + e2e + vitest) ÷ 313 — أعلى التزام على المقياس (v0.9.4)",
-    score: function (r) { return Math.round(total(r) / 313 * 100); },
-    facts: "كل اختبار يُعَد آليًا من شجرة شِفرة وسم الإصدار نفسها. 0.9.3 قفز +54 فحصًا بتحصين النواة، و0.9.4 أضاف اختبار العقد المشترك (+6).",
+    formula: "(Rust + E2E + Vitest) ÷ 688 × 100 — مقاسة بأعلى سجل موثّق (v0.13.0)",
+    score: function (r) { return Math.round(total(r) / MAX_TOTAL * 100); },
+    facts: "نمت التغطية الآلية 4.2× من 164 اختبارًا في v0.7.0 إلى 688 اختبارًا نشطًا في v0.13.0 (558 Rust + 71 Vitest + 59 Playwright E2E) إضافةً إلى 13 فحص وصول axe بلا أي مخالفة."
   },
   {
-    key: "perf", name: "أداء الإقلاع", color: "var(--accent-2)",
-    formula: "65% × جودة أول ظهور (طرفية 100 / انتظار أعمى 0 / هوية فورية 95) + 35% × تحصين الإقلاع عند النشر",
-    score: function (r) { return Math.round(0.65 * r.fb + 0.35 * r.enforce); },
-    facts: "سقف الحجم (10,000,000 B عشري) شبه مكتمل منذ 0.9.1 (هامش أقل من 1%) — لذا يُقاس هذا المحور بما يفحص فعلًا عند النشر: طبقات كشف التدهور. 0.8.0: عقد smoke يعلن واجهة ميتة (exit 3)؛ 0.9.2: إضافة exit 4 عند خرق ميزانية 3s؛ 0.9.3: الميزانية تُفشل الإصدار داخل CI نفسه. الطرف في 0.7.0: أول ظهور فوري والواجهة لم تولد تكلفته بعد.",
+    key: "perf", name: "أداء الإقلاع والاستجابة", color: "var(--sky)",
+    formula: "45% جودة أول ظهور + 30% بوابات الإقلاع والحجم (exit 3/4 + CI) + 25% استجابة وقت التشغيل (عدسة 131×، spawn_blocking، Vitest سريع)",
+    score: function (r) { return Math.round(0.45 * r.fb + 0.30 * r.enforce + 0.25 * r.perfBonus); },
+    facts: "v0.7.0 فوري في الطرفية بلا تكلفة WebView؛ v0.9.1 أضاف splash (~0.2s)؛ v0.9.2–0.9.3 ألزمت بوابة exit 4 (3s) في CI؛ v0.10.2 سرّعت عدسة TUI بـ 131×؛ v0.11.0 حرّرت خيط الواجهة بـ spawn_blocking لـ 9 أوامر ثقيلة؛ v0.13.0 حافظت على الثنائي تحت سقف 10.5M وسرّعت Vitest ~10×."
   },
   {
-    key: "sec", name: "الأمان", color: "var(--accent-3)",
-    formula: "بنود موجودة في هذا الإصدار ÷ 13 بندًا × 100 — قائمة صلبة تحمل تاريخ دخول كل بند",
+    key: "sec", name: "الأمان والتحصين", color: "var(--violet)",
+    formula: "عدد البنود المتحققة في الإصدار ÷ 17 بندًا موثّقًا × 100",
     items: [
-      ["وضع القراءة فقط (readonly)", "v0.7.0"], ["تأكيد قبل الأوامر الخطرة", "v0.7.0"],
-      ["تحقق أسماء في Rust (validate_name)", "v0.8.0"], ["CSP صارمة + ثابت الهاش", "v0.9.0"],
-      ["بوابة الروابط (https/اعتمادات/محارف ضابطة/2KB)", "v0.9.0"], ["PKGBUILD عرض فقط + HTML-safe", "v0.9.0"],
-      ["audit-log {الاسم، المضيف} فقط", "v0.9.0"], ["تراي يفشل بأمان (catch_unwind)", "v0.9.0"],
-      ["لا فشل صامت — أسباب إنسانية", "v0.9.1"], ["أفعال بلا تعديل بايتات (invariant)", "v0.9.1"],
-      ["تثبيت آمن: https-only + تحقق SHASUMS", "v0.9.3"], ["نشر fail-closed: aur-guard + SECURITY.md", "v0.9.3"],
-      ["عقد تنفيذي بوابة↔محاكي (33 حالة مشتركة)", "v0.9.4"],
+      ["وضع القراءة فقط (readonly)", "v0.7.0"],
+      ["تأكيد صريح قبل الأوامر الخطرة", "v0.7.0"],
+      ["تحقق أسماء الحزم في Rust (validate_name)", "v0.8.0"],
+      ["سياسة CSP صارمة + هاشات SHA-256", "v0.9.0"],
+      ["بوابة الروابط (https / بلا اعتمادات / 2KB)", "v0.9.0"],
+      ["PKGBUILD عرض فقط + HTML-safe", "v0.9.0"],
+      ["سجل تدقيق {الاسم، المضيف} فقط", "v0.9.0"],
+      ["تراي يصمد بلا انهيار (catch_unwind)", "v0.9.0"],
+      ["لا فشل صامت + حفظ بايتات PKGBUILD", "v0.9.1"],
+      ["تثبيت https-only + نشر SHASUMS256.txt", "v0.9.3"],
+      ["نشر fail-closed (aur-guard + SECURITY.md)", "v0.9.3"],
+      ["عقد تنفيذي بوابة↔محاكي (33 حالة JSON)", "v0.9.4"],
+      ["كاتب إعدادات ذري + بصمة تعارض + PAKMAP_TRUST_PROJECT", "v0.10.0"],
+      ["فشل مغلق في install.sh عند غياب SHASUMS + بوابة command_context", "v0.11.0"],
+      ["دمج AppImage بلا تنفيذ (ELF + unsquashfs + flock + SHA-256 + منع SSRF)", "v0.11.1"],
+      ["DirBuilder(0o700) لمجلدات خاصة محصّنة ضد umask", "v0.13.0"],
+      ["مزامنة نسخة pakmap-gui + تثبيت vendored aws-lc-sys", "v0.13.0"]
     ],
     score: function (r) {
       var c = 0;
       this.items.forEach(function (it) { if (vi(it[1]) <= vi(r.v)) c += 1; });
       return Math.round(c / this.items.length * 100);
     },
-    facts: "كل بند مثبت بمراجعة الشيفرة عند الوسم (بعضها بتحقق آلي عبر git grep). القائمة نمت ببنود 0.9.3 و0.9.4 — ودرجات كل الوسوم تُحسب بها جميعاً: المقارنة العادلة ميزان واحد للجميع.",
+    facts: "كل بند مربوط بوسم دخوله الفعلي واختباراته في الشيفرة. أبرز قفزات التحصين جاءت في v0.9.3 (أمن التوزيع)، v0.11.1 (تدقيق AppImage بـ 38 اختبارًا)، وv0.13.0 (إصلاح umask لـ create_private_dir)."
   },
   {
-    key: "ux", name: "التجربة", color: "var(--accent)",
-    formula: "بنود موجودة في هذا الإصدار ÷ 11 بندًا × 100 — قائمة تجربة الواجهة",
+    key: "ux", name: "التجربة والواجهة", color: "var(--accent)",
+    formula: "عدد البنود المتحققة في الإصدار ÷ 18 بندًا موثّقًا × 100",
     items: [
-      ["بحث متدرّج (repo يرسم أولًا)", "v0.8.0"], ["تأكيد + تقدم + إلغاء", "v0.8.0"],
-      ["سمات فاتح/داكن/نظام", "v0.8.0"], ["شاشة أخبار", "v0.8.0"],
-      ["إحصاءات + شرائح", "v0.8.0"], ["تراي بشارة تحديثات", "v0.9.0"],
-      ["فتح رابط الحزمة", "v0.9.0"], ["مراجعة PKGBUILD داخل التطبيق", "v0.9.0"],
-      ["إبراز PKGBUILD (محلّل بلا اعتماديات)", "v0.9.1"], ["splash + شارة آخر فحص", "v0.9.1"],
-      ["الأخبار عبر بوابة الروابط + تعطيل الروابط غير الآمنة داخليًا", "v0.9.3"],
+      ["بحث متدرّج (repo يرسم أولًا)", "v0.8.0"],
+      ["تأكيد + سجل تقدّم + إلغاء بين المراحل", "v0.8.0"],
+      ["سمات فاتح / داكن / نظام (AA)", "v0.8.0"],
+      ["شاشة أخبار وتنبيهات التدخل اليدوي", "v0.8.0"],
+      ["إحصاءات النظام وشرائح التخزين", "v0.8.0"],
+      ["تراي بشارة تحديثات + فتح الروابط", "v0.9.0"],
+      ["مراجعة PKGBUILD داخل التطبيق + تلوين", "v0.9.1"],
+      ["splash فوري + شارة آخر فحص AUR", "v0.9.1"],
+      ["تعطيل الروابط غير الآمنة داخل شاشة الأخبار", "v0.9.3"],
+      ["شاشة الإعدادات الموحّدة + مودال TUI S + حقن ثيم D1", "v0.10.0"],
+      ["عدسة تصفية F وفرز T ونسخ OSC 52 في TUI", "v0.10.1"],
+      ["إكمالات bash/zsh/fish + صفحة man + --info PKG", "v0.10.3"],
+      ["صيانة كاش AUR عند الإقلاع + إعدادات Debug", "v0.11.0"],
+      ["تبويب إدارة AppImage في GUI و CLI", "v0.11.1"],
+      ["نهضة TUI الخماسية (تباين WCAG + أعمدة + رموز موحّدة)", "v0.12.0"],
+      ["ثيم theme.preset (high-contrast) و 79 مفتاح إعدادات", "v0.13.0"],
+      ["شريط علوي h-12 + خطان (sans/mono) + لوحة أوامر Ctrl+K", "v0.13.0"],
+      ["فرز نتائج + طيّ المصادر + يتامى تفاعلية + تحديث قسري + 13 axe", "v0.13.0"]
     ],
     score: function (r) {
       var c = 0;
       this.items.forEach(function (it) { if (vi(it[1]) <= vi(r.v)) c += 1; });
       return Math.round(c / this.items.length * 100);
     },
-    facts: "v0.7.0 يعيش في الطرفية: تأكيد وأوامر مرئية مباشرة — خارج قائمة تجربة الواجهة هنا (جودة ظهوره تقيسها بطاقة الأداء). 12 فحص a11y بلا مخالفات منذ 0.8.0. 0.9.4 إصدار تنظيف: بند تجربة واحد لا يتجاوز الوعد بلا تغيير سلوك.",
+    facts: "تشمل القائمة تطور الواجهة الرسومية والطرفية معًا: من أول بحث متدرّج في v0.8.0، إلى محرك الإعدادات في v0.10.0، ونهضة TUI الخماسية في v0.12.0، وصولًا إلى ثورة تصميم وتجربة GUI في v0.13.0."
   },
   {
-    key: "tr", name: "الشفافية", color: "var(--accent-2)",
-    formula: "بنود موجودة في هذا الإصدار ÷ 7 بنود × 100 — قائمة صدق النظام",
+    key: "tr", name: "الشفافية والانضباط", color: "var(--amber)",
+    formula: "عدد البنود المتحققة في الإصدار ÷ 11 بندًا موثّقًا × 100",
     items: [
-      ["عبارة إنسانية لا كود (عبارات TUI)", "v0.7.0"],
-      ["أخطاء repo تُعلن (repo_err)", "v0.8.0"],
-      ["أخطاء AUR تُعلن بأسباب إنسانية", "v0.9.1"],
-      ["شارة «آخر فحص» للأرقام", "v0.9.1"],
-      ["ملاحظات المحلّل لا تعدّل المحتوى", "v0.9.1"],
-      ["E2E يعكس بوابة الإنتاج (ظرف invalid_url نفسه)", "v0.9.3"],
-      ["المستند صار اختبارًا — عقد حالات مشتركة (33)", "v0.9.4"],
+      ["عبارات إنسانية واضحة لا أكواد مبهمة", "v0.7.0"],
+      ["إعلان أخطاء repo صراحةً (repo_err)", "v0.8.0"],
+      ["إعلان أخطاء AUR بعبارات إنسانية + شارة العمر", "v0.9.1"],
+      ["محلل PKGBUILD لا يبدّل بايتًا واحدًا", "v0.9.1"],
+      ["E2E يعكس بوابة الإنتاج (invalid_url)", "v0.9.3"],
+      ["العقد المنشور صار اختبارًا (33 حالة)", "v0.9.4"],
+      ["docs/settings.md مولّد آليًا + عرض أصل كل قيمة (origin)", "v0.10.0"],
+      ["بوابة dead_code_gate + مرجع قياس 19.07µs → 145ns", "v0.10.2"],
+      ["--clean --json وملاحظة صيانة صادقة + *_worker_failed", "v0.11.0"],
+      ["لقطات AppStream ومصفوفة دقة 60×14→200×50", "v0.12.0"],
+      ["0 تحذيرات ESLint + Re-check قسري + نسخ سجل Ops", "v0.13.0"]
     ],
     score: function (r) {
       var c = 0;
       this.items.forEach(function (it) { if (vi(it[1]) <= vi(r.v)) c += 1; });
       return Math.round(c / this.items.length * 100);
     },
-    facts: "v0.8/0.9: أخطاء repo مرئية لكن فرع AUR يسكت (عيب B5 الموثق) — أُغلق في 0.9.1. و0.9.4 رفعت الضمان إلى الجذر: العقد المتفق عليه في الوثائق يفشل الاختبار إذا انحرف أي طرف عنه.",
-  },
+    facts: "انضباط هندسي يجعل الوثائق اختبارات حيّة: أي انحراف بين كتالوج الإعدادات وdocs/settings.md، أو بين بوابة الروابط والمحاكي، أو بين سياق الأوامر وcommand_context.rs يُفشل البناء فورًا."
+  }
 ];
 
-var WEIGHTS = { reliability: 25, perf: 20, sec: 25, ux: 20, tr: 10 };
-var W_DEFAULT = { reliability: 25, perf: 20, sec: 25, ux: 20, tr: 10 };
+var PRESETS = {
+  balanced: { reliability: 25, perf: 20, sec: 25, ux: 20, tr: 10 },
+  security: { reliability: 20, perf: 10, sec: 45, ux: 10, tr: 15 },
+  perf:     { reliability: 20, perf: 45, sec: 15, ux: 10, tr: 10 },
+  ux:       { reliability: 15, perf: 15, sec: 15, ux: 45, tr: 10 }
+};
 
-/* ألوان السلاسل تقرأ من CSS vars الثيمية (لا لون ثابت يقتل الفاتح) */
-function legendColors() {
-  var style = getComputedStyle(document.documentElement);
-  var fallback = ["#64748b", "#38bdf8", "#a78bfa", "#22c55e", "#22d3ee", "#fbbf24", "#fb7185"];
-  return fallback.map(function (_, k) {
-    var c = style.getPropertyValue("--rc-" + (k + 1)).trim();
-    return c || fallback[k];
-  });
-}
-var sel = RAW.length - 1;                   /* النسخة المبروزة = الأحدث */
-var shown = RAW.map(function () { return true; });
+var WEIGHTS = Object.assign({}, PRESETS.balanced);
+var selA = RAW.length - 1; // v0.13.0
+var selB = vi("v0.9.4");   // previous benchmark anchor
+var ringMode = "milestones";
+var eraFilter = "all";
+var radarShown = {};
+["v0.8.0", "v0.9.4", "v0.10.0", "v0.12.0", "v0.13.0"].forEach(function (v) { radarShown[v] = true; });
 
-/* =====================  حساب وعرض  ===================== */
 function fmt(n) { return n.toLocaleString("en-US"); }
-/* أياً RTL: أي سلسلة لاتينية/رقمية داخل نص عربي تُحتوى في span معزول LTR —
-   يحتاجها المتصفح كي لا ينقلب ترتيبها عند الأرقام والوحدات (10M، 0.2s، PKGBUILD). */
 function wrapLatin(text) {
-  return String(text).replace(/[A-Za-z0-9][A-Za-z0-9@#\/\.\-\+_]*[A-Za-z0-9]|[A-Za-z0-9]/g,
+  return String(text).replace(/[A-Za-z0-9][A-Za-z0-9,@#\/\.\-\+_:×µ–→]*[A-Za-z0-9×µ]|[A-Za-z0-9]/g,
     function (tok) { return '<span class="ltr">' + tok + "</span>"; });
 }
 function axisScore(i, key) {
-  var ax = AXES.filter(function (a) { return a.key === key; })[0];
-  return ax.score(RAW[i]);
+  for (var k = 0; k < AXES.length; k++) if (AXES[k].key === key) return AXES[k].score(RAW[i]);
+  return 0;
 }
-function overall(i, w) {
+function overall(i) {
   var sum = 0, wsum = 0;
   AXES.forEach(function (a) {
-    var weight = w ? w[a.key] : WEIGHTS[a.key];
-    sum += axisScore(i, a.key) * weight;
-    wsum += weight;
+    sum += a.score(RAW[i]) * WEIGHTS[a.key];
+    wsum += WEIGHTS[a.key];
   });
-  return Math.round(sum / wsum);
+  return wsum > 0 ? Math.round(sum / wsum) : 0;
 }
 
-/* شرائط «مجموع الفحوص» في البداية */
-function renderSpark() {
-  var totals = RAW.map(total);
-  var max = Math.max.apply(null, totals);
-  var cols = legendColors();
-  var bw = 20, gap = 12, x0 = 10, y0 = 46;
-  var bars = "";
-  RAW.forEach(function (r, i) {
-    var h = Math.max(5, Math.round(totals[i] / max * 38));
-    var x = x0 + i * (bw + gap);
-    var cur = RAW[i].current ? ' style="stroke:var(--accent);stroke-width:1.5"' : "";
-    bars += '<rect x="' + x + '" y="' + (y0 - h) + '" width="' + bw + '" height="' + h + '" rx="3" fill="' + cols[i] + '"' + cur + "/>" +
-      '<text x="' + (x + bw / 2) + '" y="' + (y0 - h - 3) + '" text-anchor="middle" font-size="8" style="fill:var(--muted)">' + totals[i] + "</text>" +
-      '<text x="' + (x + bw / 2) + '" y="57" text-anchor="middle" font-size="6.5" style="fill:var(--muted)">' + RAW[i].v.replace("v", "") + "</text>";
-  });
-  document.getElementById("spark").innerHTML = bars;
-  document.getElementById("sparklabel").textContent = totals.join(" · ") + " (v0.7.0→v0.9.4)";
-  document.getElementById("sparkwrap").setAttribute("aria-label",
-    "مجموع الفحوص الآلية في كل وسم: " + RAW.map(function (r, i) { return r.v + ": " + totals[i]; }).join("، "));
+/* ============================================================================
+   3. COMPARATOR (A vs B) & SCORE RINGS
+   ============================================================================ */
+function deltaPill(diff, suffix) {
+  suffix = suffix || "";
+  if (diff === 0) return '<span class="delta-eq">0' + suffix + "</span>";
+  var sign = diff > 0 ? "+" : "";
+  var cls = diff > 0 ? "delta-pos" : "delta-neg";
+  return '<span class="' + cls + '">' + sign + fmt(diff) + suffix + "</span>";
 }
 
-/* حلقات النتائج */
-var ringSVG = function (pct) {
-  var c = 2 * Math.PI * 60; /* r=60 */
-  return '<svg class="ring" viewBox="0 0 140 140" aria-hidden="true">' +
-    '<circle class="track" cx="70" cy="70" r="60"></circle>' +
-    '<circle class="val" cx="70" cy="70" r="60" style="stroke-dashoffset:' + (c * (1 - pct / 100)).toFixed(1) + '"></circle>' +
-    '<text class="pct" x="70" y="76" text-anchor="middle">' + pct + '</text>' +
-    '<text class="base" x="70" y="96" text-anchor="middle">من 100</text></svg>';
-};
+function renderSelects() {
+  var opts = RAW.map(function (r, i) {
+    return '<option value="' + i + '">' + r.v + " — " + r.date + "</option>";
+  }).join("");
+  var a = document.getElementById("selA");
+  var b = document.getElementById("selB");
+  a.innerHTML = opts; b.innerHTML = opts;
+  a.value = String(selA); b.value = String(selB);
+}
+
+function renderComparator() {
+  var ra = RAW[selA], rb = RAW[selB];
+  var sa = overall(selA), sb = overall(selB);
+  var ta = total(ra), tb = total(rb);
+
+  var szVal = ra.guiBytes != null ? (ra.guiBytes / 1000000).toFixed(2) + " MB" : "—";
+  var szDelta = '<span class="delta-eq">—</span>';
+  if (ra.guiBytes != null && rb.guiBytes != null) {
+    var kb = Math.round((ra.guiBytes - rb.guiBytes) / 1000);
+    var cls = kb <= 0 ? "delta-pos" : "delta-eq";
+    szDelta = '<span class="' + cls + '">' + (kb > 0 ? "+" : "") + fmt(kb) + " KB</span>";
+  }
+
+  var boxes = [
+    {
+      lbl: "النتيجة الإجمالية (" + ra.v + ")",
+      val: sa + " / 100",
+      delta: deltaPill(sa - sb),
+      sub: "مقابل " + rb.v + " (" + sb + " نقطة)"
+    },
+    {
+      lbl: "مجموع الفحوص الآلية",
+      val: fmt(ta),
+      delta: deltaPill(ta - tb),
+      sub: "Rust " + fmt(ra.rust) + " · Vitest " + ra.vitest + " · E2E " + ra.e2e
+    },
+    {
+      lbl: "اختبارات Rust (نواة + واجهة)",
+      val: fmt(ra.rust),
+      delta: deltaPill(ra.rust - rb.rust),
+      sub: ra.rustCli + " CLI/lib + " + ra.rustGui + " GUI"
+    },
+    {
+      lbl: "مفاتيح كتالوج الإعدادات",
+      val: ra.catalogKeys ? fmt(ra.catalogKeys) : "—",
+      delta: deltaPill(ra.catalogKeys - rb.catalogKeys),
+      sub: ra.catalogKeys ? "كتالوج موحّد + docs/settings.md" : "قبل محرك v0.10.0"
+    },
+    {
+      lbl: "ثنائي الواجهة (" + (ra.sizeKind || "—") + ")",
+      val: szVal,
+      delta: szDelta,
+      sub: ra.guiBytes ? fmt(ra.guiBytes) + " B · سقف " + (ra.gateBytes / 1000000).toFixed(1) + "M" : "غير مقاس لهذا الوسم"
+    }
+  ];
+
+  document.getElementById("cmpGrid").innerHTML = boxes.map(function (bx) {
+    return '<div class="cmp-box">' +
+      '<div class="cb-lbl">' + wrapLatin(bx.lbl) + '</div>' +
+      '<div class="cb-main"><span class="cb-val ltr">' + bx.val + '</span>' + bx.delta + '</div>' +
+      '<div class="cb-sub">' + wrapLatin(bx.sub) + '</div>' +
+    '</div>';
+  }).join("");
+}
+
+function ringSVG(pct) {
+  var c = 2 * Math.PI * 50; // r=50 -> 314.16
+  return '<svg class="ring" viewBox="0 0 120 120" aria-hidden="true">' +
+    '<circle class="track" cx="60" cy="60" r="50"></circle>' +
+    '<circle class="val" cx="60" cy="60" r="50" style="stroke-dashoffset:' + (c * (1 - pct / 100)).toFixed(1) + '"></circle>' +
+    '<text class="pct" x="60" y="65" text-anchor="middle">' + pct + '</text>' +
+    '<text class="base" x="60" y="83" text-anchor="middle">من 100</text></svg>';
+}
 
 function renderRings() {
+  var ranks = RAW.map(function (r, i) { return { i: i, s: overall(i) }; })
+    .sort(function (a, b) { return b.s - a.s || b.i - a.i; });
+  var rankMap = {};
+  ranks.forEach(function (x, pos) { rankMap[x.i] = pos + 1; });
+
+  var list = RAW.map(function (r, i) { return { r: r, i: i }; }).filter(function (x) {
+    return ringMode === "all" || x.r.milestone || x.i === selA || x.i === selB;
+  });
+
   var box = document.getElementById("rings");
-  box.classList.add("has-sel");
-  box.innerHTML = RAW.map(function (r, i) {
-    var s = overall(i);
-    var delta;
-    if (i > 0) {
-      var d = total(r) - total(RAW[i - 1]);
-      var szLine = "";
-      if (r.shippedBytes != null && RAW[i - 1].shippedBytes != null) {
-        var b = r.shippedBytes - RAW[i - 1].shippedBytes;
-        szLine = " · حجم " + (b === 0 ? "0KB" : (b > 0 ? "+" : "") +
-          (Math.abs(b) >= 1048576 ? (b / 1048576).toFixed(2) + "MB" : (b / 1024).toFixed(1) + "KB"));
-      }
-      delta = "+" + d + " فحص" + szLine;
-    } else {
-      delta = "الأساس";
-    }
-    return '<button type="button" class="ringcard reveal" data-i="' + i + '" aria-pressed="' + (i === sel) + '">' +
-      '<div class="rankbadge" data-rank="' + i + '" aria-label="ترتيب المعادلة الحالي"></div>' +
-      (r.current ? '<span class="nowpill">الآن</span>' : "") +
-      '<div class="tag">' + r.v + "</div>" +
-      ringSVG(s) + "<div class=\"era\">" + r.era + "</div>" +
-      '<div class="delta" title="الفرق عن الإصدار السابق">' + wrapLatin(delta) + "</div></button>";
+  box.innerHTML = list.map(function (x) {
+    var r = x.r, i = x.i, s = overall(i);
+    var prev = i > 0 ? RAW[i - 1] : null;
+    var delta = prev ? ("+" + (total(r) - total(prev)) + " فحص") : "نقطة الأساس";
+    var pill = r.current ? '<span class="nowpill">الأحدث</span>'
+      : (i === selB ? '<span class="b-pill">مقارنة B</span>' : "");
+    return '<button type="button" class="ringcard' + (i === selB && i !== selA ? " is-b" : "") +
+      '" data-i="' + i + '" aria-pressed="' + (i === selA) + '">' +
+      '<div class="rc-top"><span class="rankbadge">#' + rankMap[i] + '</span>' + pill + '</div>' +
+      '<div class="rc-tag ltr">' + r.v + '</div>' +
+      ringSVG(s) +
+      '<div class="rc-era">' + wrapLatin(r.era) + '</div>' +
+      '<div class="rc-delta">' + wrapLatin(delta + " · " + total(r) + " إجمالي") + '</div>' +
+    '</button>';
   }).join("");
+
   box.querySelectorAll("button").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      sel = Number(btn.dataset.i);
-      updateSelection();
+      selA = Number(btn.dataset.i);
+      radarShown[RAW[selA].v] = true;
+      document.getElementById("selA").value = String(selA);
+      refreshAll();
     });
   });
 }
 
-function updateSelection() {
-  document.querySelectorAll(".ringcard").forEach(function (b) {
-    b.setAttribute("aria-pressed", String(Number(b.dataset.i) === sel));
+/* ============================================================================
+   4. SVG CHARTS: TEST GROWTH + BINARY SIZE VS GATE
+   ============================================================================ */
+function drawTestsChart() {
+  var svg = document.getElementById("testsChart");
+  var W = 600, H = 240, padL = 38, padR = 12, padT = 22, padB = 38;
+  var plotW = W - padL - padR, plotH = H - padT - padB;
+  var maxV = 720;
+  var step = plotW / RAW.length;
+  var bw = Math.min(24, step * 0.64);
+
+  var out = "";
+  [0, 200, 400, 600, 700].forEach(function (tick) {
+    var y = padT + plotH - (tick / maxV) * plotH;
+    out += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="var(--chart-grid)" stroke-width="1"/>';
+    out += '<text x="' + (padL - 6) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-family="var(--font-mono)" font-size="9">' + tick + "</text>";
   });
-  document.querySelectorAll("#radarleg button").forEach(function (b, i) {
-    b.setAttribute("aria-pressed", String(shown[i] || i === sel));
+
+  RAW.forEach(function (r, i) {
+    var cx = padL + i * step + step / 2;
+    var x = cx - bw / 2;
+    var hRust = (r.rust / maxV) * plotH;
+    var hVit = (r.vitest / maxV) * plotH;
+    var hE2e = (r.e2e / maxV) * plotH;
+    var yBase = padT + plotH;
+    var isA = i === selA, isB = i === selB;
+    var op = (isA || isB) ? "1" : "0.82";
+
+    out += '<g class="tbar" data-i="' + i + '" style="cursor:pointer;opacity:' + op + '">';
+    out += '<title>' + r.v + ': ' + total(r) + ' (Rust ' + r.rust + ', Vitest ' + r.vitest + ', E2E ' + r.e2e + ')</title>';
+    out += '<rect x="' + x.toFixed(1) + '" y="' + (yBase - hRust).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hRust.toFixed(1) + '" rx="2" fill="var(--accent)"/>';
+    if (hVit > 0) out += '<rect x="' + x.toFixed(1) + '" y="' + (yBase - hRust - hVit).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hVit.toFixed(1) + '" fill="var(--sky)"/>';
+    if (hE2e > 0) out += '<rect x="' + x.toFixed(1) + '" y="' + (yBase - hRust - hVit - hE2e).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hE2e.toFixed(1) + '" rx="2" fill="var(--violet)"/>';
+    if (isA) {
+      out += '<rect x="' + (x - 2).toFixed(1) + '" y="' + (yBase - hRust - hVit - hE2e - 2).toFixed(1) + '" width="' + (bw + 4).toFixed(1) + '" height="' + (hRust + hVit + hE2e + 4).toFixed(1) + '" rx="3" fill="none" stroke="var(--fg)" stroke-width="1.4"/>';
+    }
+    if (i === 0 || i === 1 || i === 6 || i === 7 || i === 11 || i === 14 || isA) {
+      out += '<text x="' + cx.toFixed(1) + '" y="' + (yBase - hRust - hVit - hE2e - 5).toFixed(1) + '" text-anchor="middle" fill="var(--fg)" font-family="var(--font-mono)" font-size="8.8" font-weight="700">' + total(r) + "</text>";
+    }
+    var lbl = r.v.replace("v0.", "");
+    out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="' + (isA ? "var(--accent)" : isB ? "var(--sky)" : "var(--muted)") + '" font-family="var(--font-mono)" font-size="8.6" font-weight="' + (isA || isB ? "800" : "500") + '">' + lbl + "</text>";
+    out += "</g>";
   });
-  refresh();
+
+  svg.innerHTML = out;
+  svg.querySelectorAll(".tbar").forEach(function (g) {
+    g.addEventListener("click", function () {
+      selA = Number(g.dataset.i);
+      document.getElementById("selA").value = String(selA);
+      refreshAll();
+    });
+  });
 }
 
-/* بطاقات المحاور */
-function renderAxes() {
-  var grid = document.getElementById("axesGrid");
-  grid.innerHTML = AXES.map(function (a) {
-    var items = a.items ? '<ul class="fact">' + a.items.map(function (it) {
-      return '<li><span class="when ltr">' + it[1] + '</span> — ' + wrapLatin(it[0]) + "</li>";
-    }).join("") + "</ul>" : "";
-    return '<div class="card axis reveal" data-ax="' + a.key + '">' +
-      "<h3>" + a.name + ' <span class="sco ltr" data-sco>' + a.score(RAW[sel]) + "</span></h3>" +
-      '<p class="desc">' + wrapLatin(a.formula) + "</p>" +
-      '<div class="bars">' + RAW.map(function (r, i) {
-        var s = a.score(r);
-        return '<div class="barrow" data-i="' + i + '"><span class="v">' + r.v + '</span>' +
-          '<span class="bar"><i data-w="' + s + '"></i></span>' +
-          '<span class="p">' + s + "</span></div>";
-      }).join("") + "</div>" +
-      '<p class="formula">الحقائق: ' + wrapLatin(a.facts) + "</p>" + items + "</div>";
-  }).join("");
+function drawSizeChart() {
+  var svg = document.getElementById("sizeChart");
+  var pts = RAW.map(function (r, i) { return { r: r, i: i }; }).filter(function (x) { return x.r.guiBytes != null; });
+  var W = 600, H = 240, padL = 48, padR = 18, padT = 22, padB = 38;
+  var plotW = W - padL - padR, plotH = H - padT - padB;
+  var minB = 9200000, maxB = 10700000;
+  function yOf(bytes) { return padT + plotH - ((bytes - minB) / (maxB - minB)) * plotH; }
+  function xOf(idx) { return padL + (idx / (pts.length - 1)) * plotW; }
+
+  var out = "";
+  [9400000, 9800000, 10000000, 10200000, 10500000].forEach(function (b) {
+    var y = yOf(b);
+    out += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="var(--chart-grid)" stroke-width="1"/>';
+    out += '<text x="' + (padL - 6) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-family="var(--font-mono)" font-size="9">' + (b / 1000000).toFixed(1) + "M</text>";
+  });
+
+  // Stepped CI gate line: 10.0M up to v0.9.4 (idx 5 in pts), then 10.5M from v0.10.0 (idx 6)
+  var splitX = (xOf(5) + xOf(6)) / 2;
+  var y10 = yOf(10000000), y105 = yOf(10500000);
+  out += '<path d="M ' + padL + ' ' + y10.toFixed(1) + ' L ' + splitX.toFixed(1) + ' ' + y10.toFixed(1) +
+    ' L ' + splitX.toFixed(1) + ' ' + y105.toFixed(1) + ' L ' + (W - padR) + ' ' + y105.toFixed(1) +
+    '" fill="none" stroke="var(--red)" stroke-width="1.8" stroke-dasharray="6 4"/>';
+  out += '<text x="' + (padL + 10) + '" y="' + (y10 - 7).toFixed(1) + '" text-anchor="start" fill="var(--red)" font-family="var(--font-mono)" font-size="8.8" font-weight="700">10.0M gate</text>';
+  out += '<text x="' + (W - padR - 4) + '" y="' + (y105 - 7).toFixed(1) + '" text-anchor="end" fill="var(--red)" font-family="var(--font-mono)" font-size="8.8" font-weight="700">10.5M gate (AP-b)</text>';
+
+  // Polyline & area
+  var linePts = pts.map(function (p, k) { return xOf(k).toFixed(1) + "," + yOf(p.r.guiBytes).toFixed(1); }).join(" ");
+  var areaPts = xOf(0).toFixed(1) + "," + (padT + plotH) + " " + linePts + " " + xOf(pts.length - 1).toFixed(1) + "," + (padT + plotH);
+  out += '<polygon points="' + areaPts + '" fill="var(--sky)" fill-opacity="0.11"/>';
+  out += '<polyline points="' + linePts + '" fill="none" stroke="var(--sky)" stroke-width="2.2"/>';
+
+  // Data nodes
+  pts.forEach(function (p, k) {
+    var cx = xOf(k), cy = yOf(p.r.guiBytes);
+    var isLocal = p.r.sizeKind === "محلي";
+    var isA = p.i === selA;
+    var fill = isLocal ? "var(--amber)" : "var(--sky)";
+    out += '<g class="spt" data-i="' + p.i + '" style="cursor:pointer">';
+    out += '<title>' + p.r.v + ': ' + fmt(p.r.guiBytes) + ' B (' + p.r.sizeKind + ')</title>';
+    out += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + (isA ? 6 : 4.2) + '" fill="' + fill + '" stroke="' + (isA ? "var(--fg)" : "var(--card)") + '" stroke-width="' + (isA ? 2 : 1.4) + '"/>';
+    if (k === 0 || k === 5 || k === 6 || k === pts.length - 1 || isA) {
+      var lx = cx, ly = cy - 10, anc = "middle";
+      if (k === 0) { lx = cx + 6; anc = "start"; }
+      if (k === pts.length - 1) { lx = cx - 4; ly = cy + 16; anc = "end"; }
+      out += '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="' + anc + '" fill="var(--fg)" font-family="var(--font-mono)" font-size="8.6" font-weight="700">' + (p.r.guiBytes / 1000000).toFixed(2) + "M</text>";
+    }
+    out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="' + (isA ? "var(--accent)" : "var(--muted)") + '" font-family="var(--font-mono)" font-size="8.4">' + p.r.v.replace("v0.", "") + "</text>";
+    out += "</g>";
+  });
+
+  svg.innerHTML = out;
+  svg.querySelectorAll(".spt").forEach(function (g) {
+    g.addEventListener("click", function () {
+      selA = Number(g.dataset.i);
+      document.getElementById("selA").value = String(selA);
+      refreshAll();
+    });
+  });
 }
 
-/* الرادار — ألوان SVG عبر style= لتضمن دعم var() الثيمية */
-var AX_NAMES = AXES.map(function (a) { return a.name; });
+/* ============================================================================
+   5. 5-AXIS RADAR & WEIGHT SLIDERS
+   ============================================================================ */
+var RADAR_COLORS = ["#64748b", "#38bdf8", "#a78bfa", "#22d3ee", "#fbbf24", "#fb7185", "#94a3b8", "#34d399", "#60a5fa", "#c084fc", "#f59e0b", "#2dd4bf", "#f472b6", "#818cf8", "#22c55e"];
+
 function drawRadar() {
   var svg = document.getElementById("radar");
-  var cx = 280, cy = 222, R = 140, n = AXES.length;
+  var cx = 290, cy = 216, R = 126, n = AXES.length;
   var angle = function (k) { return (Math.PI * 2 * k) / n - Math.PI / 2; };
   var pt = function (k, val) {
     return (cx + R * val / 100 * Math.cos(angle(k))).toFixed(1) + "," + (cy + R * val / 100 * Math.sin(angle(k))).toFixed(1);
   };
+
   var s = "";
   [25, 50, 75, 100].forEach(function (lv) {
     s += '<polygon points="' + AXES.map(function (_, k) { return pt(k, lv); }).join(" ") +
-      '" style="fill:none;stroke:var(--border);stroke-width:1' + (lv === 100 ? ';stroke-dasharray:4 3' : "") + '"/>';
+      '" fill="none" stroke="var(--border)" stroke-width="1"' + (lv === 100 ? ' stroke-dasharray="4 3"' : "") + "/>";
   });
-  AXES.forEach(function (_, k) {
-    var x = cx + R * 1.16 * Math.cos(angle(k)), y = cy + R * 1.16 * Math.sin(angle(k));
-    s += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + R * Math.cos(angle(k))).toFixed(1) + '" y2="' + (cy + R * Math.sin(angle(k))).toFixed(1) + '" style="stroke:var(--border)"/>';
-    s += '<text x="' + x.toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="middle" style="fill:var(--fg);font-size:13px">' + AX_NAMES[k] + "</text>";
+  AXES.forEach(function (ax, k) {
+    var cos = Math.cos(angle(k)), sin = Math.sin(angle(k));
+    var x = cx + (R + 18) * cos, y = cy + (R + 20) * sin;
+    var anchor = Math.abs(cos) < 0.2 ? "middle" : (cos > 0 ? "start" : "end");
+    if (k === 2 || k === 3) y += 10;
+    if (k === 0) y -= 4;
+    s += '<line x1="' + cx + '" y1="' + cy + '" x2="' + (cx + R * cos).toFixed(1) + '" y2="' + (cy + R * sin).toFixed(1) + '" stroke="var(--border)"/>';
+    s += '<text x="' + x.toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="' + anchor + '" fill="var(--fg)" font-size="12.5" font-weight="700">' + ax.name + "</text>";
   });
-  var palette = legendColors();
+
+  // Draw secondary shown releases first, then B, then A on top
   RAW.forEach(function (r, i) {
-    if (!shown[i] && i !== sel) return;
+    if (i === selA || i === selB || !radarShown[r.v]) return;
     var pts = AXES.map(function (a, k) { return pt(k, a.score(r)); }).join(" ");
-    if (i === sel) {
-      s += '<polygon points="' + pts + '" style="fill:' + palette[i] + '26;stroke:' + palette[i] + ';stroke-width:2.5;filter:drop-shadow(0 0 6px ' + palette[i] + '66)"/>';
-      s += AXES.map(function (a, k) {
-        var xy = pt(k, a.score(r)).split(",");
-        return '<circle cx="' + xy[0] + '" cy="' + xy[1] + '" r="4" style="fill:' + palette[i] + '"/>';
-      }).join("");
-    } else {
-      s += '<polygon points="' + pts + '" style="fill:' + palette[i] + '10;fill-opacity:0.6;stroke:' + palette[i] + ';stroke-width:1.2;stroke-dasharray:5 4;opacity:0.65"/>';
-    }
+    var col = RADAR_COLORS[i % RADAR_COLORS.length];
+    s += '<polygon points="' + pts + '" fill="' + col + '" fill-opacity="0.06" stroke="' + col + '" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.58"/>';
   });
+
+  if (selB !== selA) {
+    var ptsB = AXES.map(function (a, k) { return pt(k, a.score(RAW[selB])); }).join(" ");
+    s += '<polygon points="' + ptsB + '" fill="var(--series-b)" fill-opacity="0.14" stroke="var(--series-b)" stroke-width="2" stroke-dasharray="6 3"/>';
+  }
+
+  var ptsA = AXES.map(function (a, k) { return pt(k, a.score(RAW[selA])); }).join(" ");
+  s += '<polygon points="' + ptsA + '" fill="var(--series-a)" fill-opacity="0.22" stroke="var(--series-a)" stroke-width="2.6"/>';
+  AXES.forEach(function (a, k) {
+    var xy = pt(k, a.score(RAW[selA])).split(",");
+    s += '<circle cx="' + xy[0] + '" cy="' + xy[1] + '" r="4.2" fill="var(--series-a)" stroke="var(--card)" stroke-width="1.5"/>';
+  });
+
   svg.innerHTML = s;
 }
 
-function renderLeg() {
+function renderRadarLegend() {
   var leg = document.getElementById("radarleg");
-  var cols = legendColors();
-  leg.innerHTML = RAW.map(function (r, i) {
-    return '<button type="button" data-i="' + i + '" aria-pressed="' + (shown[i] || i === sel) + '">' +
-      '<span class="dot" style="background:' + cols[i] + '"></span><span class="ltr">' + r.v + "</span></button>";
+  var picks = RAW.map(function (r, i) { return { r: r, i: i }; }).filter(function (x) {
+    return x.r.milestone || x.i === selA || x.i === selB;
+  });
+  leg.innerHTML = picks.map(function (x) {
+    var on = x.i === selA || x.i === selB || !!radarShown[x.r.v];
+    var col = x.i === selA ? "var(--series-a)" : x.i === selB ? "var(--series-b)" : RADAR_COLORS[x.i % RADAR_COLORS.length];
+    var suffix = x.i === selA ? " (A)" : x.i === selB ? " (B)" : "";
+    return '<button type="button" class="leg-btn" data-v="' + x.r.v + '" aria-pressed="' + on + '">' +
+      '<span class="dot" style="background:' + col + '"></span><span class="ltr">' + x.r.v + suffix + "</span></button>";
   }).join("");
+
   leg.querySelectorAll("button").forEach(function (b) {
     b.addEventListener("click", function () {
-      var i = Number(b.dataset.i);
-      shown[i] = !shown[i];
-      if (i === sel) shown[i] = true; /* الإصدار المبروز بروزه دائم */
+      var v = b.dataset.v;
+      if (v === RAW[selA].v || v === RAW[selB].v) return;
+      radarShown[v] = !radarShown[v];
       drawRadar();
-      updateSelection();
+      renderRadarLegend();
     });
   });
 }
 
-/* الأوزان */
 function renderWeights() {
   var box = document.getElementById("weights");
   box.innerHTML = AXES.map(function (a) {
-    return '<div class="wrow"><label id="wl-' + a.key + '">' + a.name + "</label>" +
-      '<input type="range" min="0" max="60" value="' + WEIGHTS[a.key] + '" id="w-' + a.key + '" aria-labelledby="wl-' + a.key + '">' +
-      '<output for="w-' + a.key + '" id="wo-' + a.key + '">' + WEIGHTS[a.key] + "%</output></div>";
+    return '<div class="wrow">' +
+      '<label for="w-' + a.key + '">' + a.name + "</label>" +
+      '<input type="range" min="0" max="60" value="' + WEIGHTS[a.key] + '" id="w-' + a.key + '">' +
+      '<output for="w-' + a.key + '" id="wo-' + a.key + '">' + WEIGHTS[a.key] + "%</output>" +
+    "</div>";
   }).join("");
+
   AXES.forEach(function (a) {
     document.getElementById("w-" + a.key).addEventListener("input", function (e) {
       WEIGHTS[a.key] = Number(e.target.value);
       document.getElementById("wo-" + a.key).textContent = WEIGHTS[a.key] + "%";
-      refresh();
+      document.querySelectorAll("#weightPresets .pill").forEach(function (p) { p.setAttribute("aria-pressed", "false"); });
+      refreshScoresOnly();
     });
-  });
-  document.getElementById("wreset").addEventListener("click", function () {
-    WEIGHTS = { reliability: W_DEFAULT.reliability, perf: W_DEFAULT.perf, sec: W_DEFAULT.sec, ux: W_DEFAULT.ux, tr: W_DEFAULT.tr };
-    renderWeights();
-    refresh();
   });
 }
 
-/* تحديث شامل */
-function refresh() {
-  /* حلقات */
-  document.querySelectorAll(".ringcard").forEach(function (b, i) {
-    var s = overall(i);
-    var circle = b.querySelector("circle.val");
-    var c = 2 * Math.PI * 60;
-    circle.style.strokeDashoffset = (c * (1 - s / 100)).toFixed(1);
-    b.querySelector("text.pct").textContent = s;
-  });
-  /* أوسمة ترتيب حية بأوزان المستخدم الحالية */
-  var ranks = RAW.map(function (r, i) { return { i: i, s: overall(i) }; })
-    .sort(function (a, b) { return b.s - a.s; });
-  ranks.forEach(function (x, pos) {
-    var badge = document.querySelector('.rankbadge[data-rank="' + x.i + '"]');
-    if (badge) badge.textContent = "#" + (pos + 1);
-  });
-  /* بطاقات المحاور: الدرجة الحية للإصدار المبروز + تضيئة حانته */
-  document.querySelectorAll(".axis").forEach(function (card) {
-    var key = card.dataset.ax;
-    var ax = AXES.filter(function (a) { return a.key === key; })[0];
-    card.querySelector("[data-sco]").textContent = ax.score(RAW[sel]);
-  });
-  document.querySelectorAll(".barrow").forEach(function (row) {
-    row.classList.toggle("hl", Number(row.dataset.i) === sel);
-  });
-  drawRadar();
-  drawRank();
-  drawWsum();
-}
 function drawRank() {
   var list = RAW.map(function (r, i) { return { v: r.v, s: overall(i) }; })
     .sort(function (a, b) { return b.s - a.s; });
   document.getElementById("rankline").textContent =
-    list.map(function (x) { return x.v + " " + x.s; }).join("  →  ");
-}
-function drawWsum() {
+    list.slice(0, 8).map(function (x, k) { return "#" + (k + 1) + " " + x.v + " (" + x.s + ")"; }).join("  ·  ");
   var W = 0;
   AXES.forEach(function (a) { W += WEIGHTS[a.key]; });
   document.getElementById("wsum").textContent = W + "%";
 }
 
-/* الجدول الخام */
-function renderRaw() {
-  var rows = [
-    ["اختبارات Rust", function (r) { return fmt(r.rust); }],
-    ["اختبارات e2e (Playwright)", function (r) { return r.e2e ? fmt(r.e2e) : "—"; }],
-    ["اختبارات vitest", function (r) { return r.vitest ? fmt(r.vitest) : "—"; }],
-    ["مجموع الفحوص الآلي", function (r) { return fmt(total(r)); }],
-    ["فحوص a11y (axe)", function (r) { return r.axe ? fmt(r.axe) : "—"; }],
-    ["ثنائي الواجهة المنفذ (بايت دقيق)", function (r) { return r.shippedBytes == null ? "—" : fmt(r.shippedBytes) + " B"; }],
-    ["تاربول الواجهة", function (r) { return r.guiTar == null ? "—" : fmt(r.guiTar) + " B"; }],
-    ["تاربول CLI", function (r) { return r.cliTar == null ? "—" : fmt(r.cliTar) + " B"; }],
-    ["أول ظهور مرئي", function (r) { return r.feedback; }],
-    ["مظفرة الأصول (SHASUMS256)", function (r) { return r.shasums ? '<span class="ok">✓</span>' : "—"; }],
-    ["حارس نشر fail-closed", function (r) { return r.guard ? '<span class="ok">✓</span>' : "—"; }],
-  ];
-  document.getElementById("rawbody").innerHTML = rows.map(function (row) {
-    return '<tr><th scope="row">' + row[0] + "</th>" +
-      RAW.map(function (r, i) {
-        return '<td class="n' + (RAW[i].current ? " cur" : "") + '">' + row[1](r) + "</td>";
-      }).join("") + "</tr>";
+/* ============================================================================
+   6. AXIS BREAKDOWN CARDS
+   ============================================================================ */
+function renderAxes() {
+  document.getElementById("lblA").textContent = RAW[selA].v;
+  var barSet = RAW.map(function (r, i) { return { r: r, i: i }; }).filter(function (x) {
+    return x.r.milestone || x.i === selA || x.i === selB;
+  });
+
+  document.getElementById("axesGrid").innerHTML = AXES.map(function (a) {
+    var sa = a.score(RAW[selA]), sb = a.score(RAW[selB]);
+    var bars = barSet.map(function (x) {
+      var s = a.score(x.r);
+      var cls = x.i === selA ? " hl-a" : x.i === selB ? " hl-b" : "";
+      return '<div class="barrow' + cls + '">' +
+        '<span class="bv">' + x.r.v + "</span>" +
+        '<span class="btrack"><i style="width:' + Math.min(100, s) + '%"></i></span>' +
+        '<span class="bp">' + s + "</span></div>";
+    }).join("");
+
+    var items = "";
+    if (a.items) {
+      items = '<ul class="checklist">' + a.items.map(function (it) {
+        var has = vi(it[1]) <= selA;
+        return '<li class="' + (has ? "" : "miss") + '">' +
+          '<span class="chk-ico ' + (has ? "chk-ok" : "chk-no") + '">' + (has ? "✓" : "○") + "</span>" +
+          '<span class="chk-ver ltr">' + it[1] + "</span>" +
+          "<span>" + wrapLatin(it[0]) + "</span></li>";
+      }).join("") + "</ul>";
+    }
+
+    return '<div class="card axis-card">' +
+      '<div class="ax-head">' +
+        "<h3>" + a.name + "</h3>" +
+        '<div class="ax-scores"><span class="ax-sco ltr">' + sa + '</span>' +
+        (selA !== selB ? '<span class="ax-sco-b ltr">vs ' + sb + "</span>" : "") + "</div>" +
+      "</div>" +
+      '<p class="ax-formula">' + wrapLatin(a.formula) + "</p>" +
+      '<div class="mini-bars">' + bars + "</div>" +
+      '<div class="ax-facts">' + wrapLatin(a.facts) + "</div>" +
+      items +
+    "</div>";
   }).join("");
 }
 
-document.getElementById("today").textContent = new Date().toISOString().slice(0, 10);
+/* ============================================================================
+   7. TIMELINE & RAW TABLE
+   ============================================================================ */
+function renderTimeline() {
+  var list = RAW.slice().reverse().filter(function (r) {
+    return eraFilter === "all" || r.group === eraFilter;
+  });
+  document.getElementById("timelineList").innerHTML = list.map(function (r) {
+    var sz = r.guiBytes != null ? (" · واجهة " + fmt(r.guiBytes) + " B (" + r.sizeKind + ")") : "";
+    return '<article class="card tnode' + (r.current ? " cur" : "") + '">' +
+      '<div class="tnode-head">' +
+        '<div class="tnode-title">' +
+          '<span class="ver-badge ltr">' + r.v + "</span>" +
+          "<h3>" + wrapLatin(r.era) + "</h3>" +
+          (r.current ? '<span class="nowpill">الإصدار الحالي</span>' : "") +
+        "</div>" +
+        '<div class="tnode-meta">' + wrapLatin(r.date + " · " + r.rust + " Rust + " + r.vitest + " vitest + " + r.e2e + " e2e" + sz) + "</div>" +
+      "</div>" +
+      "<ul>" + r.notes.map(function (n) { return "<li>" + wrapLatin(n) + "</li>"; }).join("") + "</ul>" +
+    "</article>";
+  }).join("");
+}
 
-/* شريط تقدم القراءة (تقليل الحركة يحترمه الـ CSS) */
+function renderRaw() {
+  var head = '<tr><th scope="col">المقياس</th>' + RAW.map(function (r, i) {
+    var cls = i === selA ? " col-a" : i === selB ? " col-b" : "";
+    return '<th scope="col" class="ltr' + cls + '">' + r.v + "</th>";
+  }).join("") + "</tr>";
+  document.getElementById("rawhead").innerHTML = head;
+
+  var rows = [
+    ["تاريخ الوسم", function (r) { return r.date; }],
+    ["اختبارات Rust (الإجمالي)", function (r) { return fmt(r.rust); }],
+    ["اختبارات Rust (CLI/lib + GUI)", function (r) { return r.rustCli + " + " + r.rustGui; }],
+    ["اختبارات Vitest", function (r) { return r.vitest ? fmt(r.vitest) : "—"; }],
+    ["اختبارات Playwright E2E", function (r) { return r.e2e ? fmt(r.e2e) : "—"; }],
+    ["مجموع الفحوص الآلية", function (r) { return fmt(total(r)); }],
+    ["فحوص الوصول axe (AA)", function (r) { return r.axe ? fmt(r.axe) : "—"; }],
+    ["مفاتيح محرك الإعدادات", function (r) { return r.catalogKeys ? fmt(r.catalogKeys) : "—"; }],
+    ["ثنائي الواجهة (بايت)", function (r) {
+      return r.guiBytes == null ? "—" : fmt(r.guiBytes) + ' <span class="src-badge">' + r.sizeKind + "</span>";
+    }],
+    ["سقف حجم الواجهة", function (r) { return r.gateBytes == null ? "—" : (r.gateBytes / 1000000).toFixed(1) + "M"; }],
+    ["تاربول الواجهة (بايت)", function (r) { return r.guiTar == null ? "—" : fmt(r.guiTar); }],
+    ["تاربول CLI (بايت)", function (r) { return r.cliTar == null ? "—" : fmt(r.cliTar); }],
+    ["مظفرة SHASUMS256", function (r) { return r.shasums ? '<span class="ok">✓</span>' : "—"; }],
+    ["حارس نشر fail-closed", function (r) { return r.guard ? '<span class="ok">✓</span>' : "—"; }],
+    ["النتيجة الموزونة الحالية", function (r, i) { return String(overall(i)); }]
+  ];
+
+  document.getElementById("rawbody").innerHTML = rows.map(function (row) {
+    return '<tr><th scope="row">' + row[0] + "</th>" + RAW.map(function (r, i) {
+      var cls = i === selA ? " col-a" : i === selB ? " col-b" : "";
+      return '<td class="' + cls + '">' + row[1](r, i) + "</td>";
+    }).join("") + "</tr>";
+  }).join("");
+}
+
+/* ============================================================================
+   8. REFRESH & EVENT WIRING
+   ============================================================================ */
+function refreshScoresOnly() {
+  renderComparator();
+  renderRings();
+  drawRank();
+  renderRaw();
+}
+
+function refreshAll() {
+  renderComparator();
+  renderRings();
+  drawTestsChart();
+  drawSizeChart();
+  drawRadar();
+  renderRadarLegend();
+  drawRank();
+  renderAxes();
+  renderRaw();
+}
+
+document.getElementById("selA").addEventListener("change", function (e) {
+  selA = Number(e.target.value);
+  radarShown[RAW[selA].v] = true;
+  refreshAll();
+});
+document.getElementById("selB").addEventListener("change", function (e) {
+  selB = Number(e.target.value);
+  radarShown[RAW[selB].v] = true;
+  refreshAll();
+});
+
+document.querySelectorAll("#viewMode .pill").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    ringMode = btn.dataset.mode;
+    document.querySelectorAll("#viewMode .pill").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    });
+    renderRings();
+  });
+});
+
+document.querySelectorAll("#weightPresets .pill").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var p = PRESETS[btn.dataset.preset];
+    if (!p) return;
+    WEIGHTS = Object.assign({}, p);
+    document.querySelectorAll("#weightPresets .pill").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    });
+    renderWeights();
+    refreshScoresOnly();
+  });
+});
+
+document.getElementById("wreset").addEventListener("click", function () {
+  WEIGHTS = Object.assign({}, PRESETS.balanced);
+  document.querySelectorAll("#weightPresets .pill").forEach(function (b) {
+    b.setAttribute("aria-pressed", String(b.dataset.preset === "balanced"));
+  });
+  renderWeights();
+  refreshScoresOnly();
+});
+
+document.querySelectorAll("#eraFilters .pill").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    eraFilter = btn.dataset.era;
+    document.querySelectorAll("#eraFilters .pill").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    });
+    renderTimeline();
+  });
+});
+
+/* Theme Toggle */
+function syncTheme() {
+  var cur = document.documentElement.getAttribute("data-theme") || "dark";
+  document.getElementById("themeLbl").textContent = cur === "dark" ? "فاتح" : "داكن";
+}
+document.getElementById("themeBtn").addEventListener("click", function () {
+  var cur = document.documentElement.getAttribute("data-theme") || "dark";
+  var next = cur === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  try { localStorage.setItem("pakmap-bench-theme", next); } catch (e) {}
+  syncTheme();
+  drawRadar();
+  drawTestsChart();
+  drawSizeChart();
+});
+
+/* Scroll progress */
 var progEl = document.getElementById("progbar");
-addEventListener("scroll", function () {
+window.addEventListener("scroll", function () {
   var h = document.documentElement;
   var max = h.scrollHeight - h.clientHeight;
   progEl.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + "%";
 }, { passive: true });
-progEl.style.width = "0%";
 
-/* إعادة رسم السلاسل عند انقلاب ثيم النظام (اللون يتبدل كي لا يذوب في الخلفية) */
-var mqTheme = matchMedia("(prefers-color-scheme: light)");
-if (mqTheme.addEventListener) mqTheme.addEventListener("change", function () {
-  drawRadar();
-  renderLeg();
-  renderSpark();
-});
-
-/* بدء */
-renderSpark();
-renderRings();
+/* Init */
+syncTheme();
+renderSelects();
 renderWeights();
-renderLeg();
-renderAxes();
-renderRaw();
-refresh();
-updateSelection();
-
-/* تحريك الأقسام عند الظهور — وبديل كامل إن غاب IntersectionObserver:
-   كل شيء مرئي فورًا وحلقات/أشرطة على قيمها النهائية */
-function finishAll() {
-  document.querySelectorAll(".reveal").forEach(function (el) { el.classList.add("in"); });
-  document.querySelectorAll(".bar i").forEach(function (bar) {
-    bar.style.width = Math.min(100, Number(bar.dataset.w)) + "%";
-  });
-  document.querySelectorAll(".ringcard").forEach(function (b) {
-    var s = overall(Number(b.dataset.i));
-    var c = 2 * Math.PI * 60;
-    b.querySelector("circle.val").style.strokeDashoffset = (c * (1 - s / 100)).toFixed(1);
-  });
-}
-if (typeof IntersectionObserver === "undefined") {
-  finishAll();
-} else {
-  var io = new IntersectionObserver(function (entries) {
-    entries.forEach(function (en) {
-      if (en.isIntersecting) {
-        en.target.classList.add("in");
-        if (en.target.classList.contains("axis")) {
-          en.target.querySelectorAll(".bar i").forEach(function (bar) {
-            requestAnimationFrame(function () {
-              bar.style.width = Math.min(100, Number(bar.dataset.w)) + "%";
-            });
-          });
-        }
-        if (en.target.classList.contains("ringcard")) {
-          var i = Number(en.target.dataset.i);
-          var s = overall(i);
-          var c = 2 * Math.PI * 60;
-          requestAnimationFrame(function () {
-            en.target.querySelector("circle.val").style.strokeDashoffset = (c * (1 - s / 100)).toFixed(1);
-          });
-        }
-        io.unobserve(en.target);
-      }
-    });
-  }, { threshold: 0.2 });
-  document.querySelectorAll(".reveal").forEach(function (el) { io.observe(el); });
-}
+renderTimeline();
+refreshAll();
 </script>
 </body>
 </html>
