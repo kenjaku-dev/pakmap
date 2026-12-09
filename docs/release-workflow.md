@@ -70,12 +70,12 @@ Root `Cargo.toml` (`[package] version`) is the **single source of truth**.
    - `packaging/aur/pakmap/PKGBUILD` and `packaging/aur/pakmap-gui/PKGBUILD` (`pkgver`)
 2. **Release-commit followers** — update in the **same commit** as the `Cargo.toml` bump:
    - `Cargo.lock` (refresh with `cargo check --workspace`)
-   - `README.md` & `INSTALL.md` (download tarball URLs and version callouts)
+   - `README.md` (download tarball URLs and version callouts)
    - `Makefile` (if any version banner/comment references it)
    - `gui/desktop/pakmap-gui.metainfo.xml` (update screenshot tag URLs to `vX.Y.Z`)
    - `docs/gui-architecture.md` & `docs/gui-architecture.html` (header badge, metrics, test counts, binary sizes)
    - `pakmap-landing/public/benchmark.html` (append release measurement row/chart point)
-   - `context.md` (append completed phase entry)
+   - `docs/context.md` (append completed phase entry)
 3. **Intentionally excluded:** `gui/src-tauri/tauri.conf.json` (inherits crate version) and `gui/package.json` (decorative, leave untouched).
 
 ---
@@ -99,7 +99,7 @@ Execute steps in exact order. Stop and fix on any red check.
    bash scripts/version-sync.sh
    ```
 3. Refresh `Cargo.lock` (`AWS_LC_SYS_USE_SYSTEM=0 cargo check --workspace`).
-4. Update release-commit followers (`README.md`, `INSTALL.md`, `gui/desktop/pakmap-gui.metainfo.xml`, `docs/gui-architecture.{md,html}`, `pakmap-landing/public/benchmark.html`, `context.md`).
+4. Update release-commit followers (`README.md`, `gui/desktop/pakmap-gui.metainfo.xml`, `docs/gui-architecture.{md,html}`, `pakmap-landing/public/benchmark.html`, `docs/context.md`).
 
 ### Step 3 — Full verification gate battery
 Run in exact order (`fmt → clippy → tests → frontend → e2e → landing → release build → smoke`):
@@ -136,7 +136,7 @@ xvfb-run -a dbus-run-session -- env PAKMAP_GUI_SMOKE_MS=9000 PAKMAP_GUI_FPBUDGET
 - Every command exits `0`.
 - `target/release/pakmap-gui` size is `<= 10,500,000` bytes (fat LTO intact).
 - Boot smoke exits `0` (exit `3` = missing `tauri/custom-protocol` embedded assets; exit `4` = exceeded `PAKMAP_GUI_FPBUDGET_MS`).
-- Record the exact measured binary sizes and test counts in `docs/gui-architecture.{md,html}`, `pakmap-landing/public/benchmark.html`, and `context.md` before committing (if `pakmap-landing/` files were updated after step 3.3, re-run the `pakmap-landing` build once before committing).
+- Record the exact measured binary sizes and test counts in `docs/gui-architecture.{md,html}`, `pakmap-landing/public/benchmark.html`, and `docs/context.md` before committing (if `pakmap-landing/` files were updated after step 3.3, re-run the `pakmap-landing` build once before committing).
 
 ### Step 4 — Commit, tag, and push (single push)
 ```bash

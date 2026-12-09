@@ -30,8 +30,7 @@ that touches `pakmap-landing/`.
 - **Single page** — `src/app/page.tsx` composes sections from
   `src/components/` (`ui/` = primitives, `chrome/` = header/nav/footer parts).
 - **Design tokens** — `src/app/globals.css` (CSS custom properties mapped into
-  Tailwind via `@theme inline`). Master reference:
-  `design-system/pakmap/MASTER.md`; the palette table there mirrors `globals.css`.
+  Tailwind via `@theme inline`).
 - **Module alias** — `@/*` → `src/*` (`tsconfig.json`).
 - **Version** — read from the generated `src/lib/version.ts`
   (`pnpm sync-version` regenerates it from the repo root `Cargo.toml`;

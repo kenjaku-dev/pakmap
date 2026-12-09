@@ -13,7 +13,7 @@
  *     reassignment, not a re-render.
  *
  * Sources of truth:
- *   - dark palette = pakmap-landing design-system MASTER.md (synced 2026-10-16);
+ *   - dark palette = synced with pakmap-landing/src/app/globals.css;
  *   - light palette = AE (derived for WCAG 2.1 AA — see the table in
  *     docs/gui-architecture.md §theme system);
  *   - TUI theme correspondence: accent ↔ theme.toml repo_local/repo_extra

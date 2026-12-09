@@ -271,4 +271,4 @@ is limited to the spinner and scroll indicator.
 | 200×50 | capped 100×40 modal, capped popup width |
 | NO_COLOR / ASCII | mono palette, plain glyphs, no emoji in the grid |
 
-The signed review record lives in `context.md` (entry CD).
+The signed review record lives in `docs/context.md` (entry CD).

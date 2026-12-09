@@ -52,7 +52,7 @@ commit_message() {
     ! printf '%s\n' "$paths" | grep -qv '^pakmap-landing/'; then
     area="landing"
   elif printf '%s\n' "$paths" | grep -qE '^(src/|tests/|Cargo\.|rustfmt)' &&
-    ! printf '%s\n' "$paths" | grep -qvE '^(src/|tests/|Cargo\.|rustfmt|Makefile|README|config\.example|INSTALL|context|LICENSE|\.github)'; then
+    ! printf '%s\n' "$paths" | grep -qvE '^(src/|tests/|docs/|Cargo\.|rustfmt|Makefile|README|config\.example|LICENSE|\.github)'; then
     area="rust"
   fi
   local preview

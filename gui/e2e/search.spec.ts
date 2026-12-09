@@ -1,6 +1,6 @@
-// E2E battery for the search screen (gui/design/ac-search-brief.md state
-// matrix): empty → streaming → done → detail, keyboard flows, the generation
-// guard, error and no-results cards, and the sub-1020px overlay behavior.
+// E2E battery for the search screen state matrix: empty → streaming → done →
+// detail, keyboard flows, the generation guard, error and no-results cards,
+// and the sub-1020px overlay behavior.
 import { expect, type Page, test } from "@playwright/test";
 
 const STREAMING_MS = 400; // mock legs at 25/50/75/100ms + debounce 50ms

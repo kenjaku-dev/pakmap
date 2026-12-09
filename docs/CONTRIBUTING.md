@@ -109,4 +109,4 @@ Look for issues labeled [`good first issue`](https://github.com/kenjaku-dev/pakm
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the project's [MIT License](LICENSE).
+By contributing, you agree that your contributions are licensed under the project's [MIT License](../LICENSE).

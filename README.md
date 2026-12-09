@@ -322,11 +322,11 @@ error.rs · config.example.toml
 - **TUI stack:** `ratatui 0.30` — `try_init` before `color_eyre`, stateful `ListState`, `TestBackend` snapshots, `unicode_width`, `Constraint::Min` responsive layout, `Clear` for popups
 - **Design discipline:** alternate screen, non-blocking disk/net (`mpsc` search thread), `NO_COLOR` honored, 60×13 too-small fallback, clutter audit (<1 border, `Spacing::Overlap`), keyboard-first (`j/k`, `Esc`, `?`)
 - **AUR handling:** RPC v5 endpoints, `makepkg` discipline, `namcap`, `.SRCINFO`, HTTPS sources only
-- **Release profile:** `opt-level="z"`, fat `lto`, `codegen-units=1`, `strip`; `cargo fmt/clippy/audit` as the gate battery — see [CONTRIBUTING.md](CONTRIBUTING.md) to build and test locally
+- **Release profile:** `opt-level="z"`, fat `lto`, `codegen-units=1`, `strip`; `cargo fmt/clippy/audit` as the gate battery — see [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) to build and test locally
 
 ## 🤝 Contributing
 
-Bug reports, feature ideas, docs, code — all welcome. Setup, workflow, and code standards live in [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports, feature ideas, docs, code — all welcome. Setup, workflow, and code standards live in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ## 📄 License
 

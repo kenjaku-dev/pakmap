@@ -413,7 +413,7 @@ v0.10.0). Final local size **10,119,160 B (+896 B over the overhaul, still
 380,840 B under the AP-b gate)** with the xvfb smoke green. Release
 was deferred at the owner's D8 freeze checkpoint (AZ); the v0.10.1
 plan retargeted the queued `v0.11.0` protocol, so the overhaul
-ships under v0.10.1 — the release record lives in context.md BF.
+ships under v0.10.1 — the release record lives in `docs/context.md` BF.
 
 
 ### Shipped (v0.10.3 — the launch-maintenance note; one command)
@@ -596,7 +596,7 @@ Tokens are two-tier (`gui/src/index.css`):
 
 - **primitives** `--pk-*` — one palette slot per value, assigned under
   `:root, :root[data-theme=dark]` (dark = brand default, = the landing
-  `design-system/pakmap/MASTER.md` palette) and `:root[data-theme=light]`;
+  `pakmap-landing/src/app/globals.css` palette) and `:root[data-theme=light]`;
 - **semantic** `--color-*` — 1:1 aliases consumed by Tailwind utilities
   (`bg-card`, `text-muted-foreground`, …), so a switch is a variable
   reassignment, not a re-render. No hard-coded colors outside `index.css`

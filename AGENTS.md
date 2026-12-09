@@ -8,7 +8,7 @@
 - `pakmap-landing/` — Next.js static marketing site, **separate pnpm install**, has its own auto-generated `AGENTS.md` about Next-version quirks.
 - `packaging/aur/` — AUR PKGBUILDs (publish steps in the adjacent README).
 - `src/settings/` + `gui/src-tauri/src/settings.rs` — **settings subsystem** (v0.10.0): one catalog (`src/settings/catalog.rs`, single source for keys/kinds/danger/apply), layered resolver, and the comment-preserving atomic writer; surfaced as CLI (`pakmap config …`), TUI (`src/tui/settings.rs` modal), and GUI IPC (crate-private commands). Generated reference **`docs/settings.md`** is drift-gated by a lib test — regenerate with `PAKMAP_REGEN_DOCS=1 cargo test --lib settings::command`.
-- `docs/gui-architecture.md` — **source of truth for the IPC contract**, failure matrix, test truth table, runtime budgets. `context.md` is the append-only log of completed build phases — append an entry there per finished phase.
+- `docs/gui-architecture.md` — **source of truth for the IPC contract**, failure matrix, test truth table, runtime budgets. `docs/context.md` is the append-only log of completed build phases — append an entry there per finished phase.
 - `docs/release-workflow.md` — **Git, GitHub, versioning (Strict Feature-Driven SemVer), and end-to-end release playbook**. Read it before committing, bumping versions, tagging, or publishing.
 
 ## Environment quirks
@@ -58,7 +58,7 @@ The fast edit loop is `cargo check` / `cargo clippy` (no codegen) — reserve `c
 - Tag push `v*` → `release.yml` (Arch container): verify gate → CLI tarball + GUI install-layout tarball (`usr/` tree) → GitHub release with auto-notes. Both tarballs must receive the boot-smoke QA (download the shipped GUI tarball, run the xvfb smoke, expect exit 0).
 - `pakmap-landing/**` → `pages.yml` deploys the site to GitHub Pages.
 - `sudo make install-gui` requires `make gui-release` run **as your user first** (sudo's `secure_path` drops `~/.local/bin`); install targets are copy-only with a fail-fast guard.
-- Release URLs in `README.md` / `INSTALL.md` and `scripts/version-sync.sh --fix` followers must be bumped in the same commit as the version bump.
+- Release URLs in `README.md` and `scripts/version-sync.sh --fix` followers must be bumped in the same commit as the version bump.
 
 ## Conventions
 
