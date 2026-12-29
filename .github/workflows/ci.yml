@@ -169,7 +169,7 @@ jobs:
       - name: ReleaseSmall binary & version smoke
         run: |
           cd zig
-          zig build -Doptimize=ReleaseSmall
+          zig build -Doptimize=ReleaseSmall -Dcpu=baseline
           ls -lh zig-out/bin/pakmap-zig
           ./zig-out/bin/pakmap-zig --version
 

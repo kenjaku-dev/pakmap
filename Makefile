@@ -27,8 +27,8 @@ release-fast: ## Fast local optimized CLI build (thin LTO + 16 CGUs; not for off
 zig-build: ## Debug build of the native Zig CLI/TUI/RPC binary
 	cd zig && zig build
 
-zig-release: ## Optimized ReleaseSmall Zig CLI/TUI/RPC binary (~1.3 MiB)
-	cd zig && zig build -Doptimize=ReleaseSmall
+zig-release: ## Optimized portable ReleaseSmall Zig CLI/TUI/RPC binary (~1.37 MiB)
+	cd zig && zig build -Doptimize=ReleaseSmall -Dcpu=baseline
 	@ls -lh zig/zig-out/bin/pakmap-zig
 
 zig-test: ## Format check + all Zig unit & 12 golden TUI snapshot tests (offline)
@@ -78,7 +78,7 @@ check: ## cargo check — fast dev-loop feedback (no codegen, no binary)
 check-workspace: ## Type-check all workspace targets (pakmap + pakmap-gui)
 	cargo check --workspace --all-targets
 
-aur-guard: ## Fail-closed AUR publish pre-flight: make aur-guard V=v2.0.0
+aur-guard: ## Fail-closed AUR publish pre-flight: make aur-guard V=v2.0.1
 	scripts/aur-publish-guard.sh "$(V)"
 
 timings: ## debug build with the timing report -> target/cargo-timings/cargo-timing.html

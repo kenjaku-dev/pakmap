@@ -61,7 +61,7 @@ jobs:
       - name: Build release binary (Zig native CLI/TUI/RPC)
         id: build
         run: |
-          (cd zig && zig build -Doptimize=ReleaseSmall)
+          (cd zig && zig build -Doptimize=ReleaseSmall -Dcpu=baseline)
           VERSION="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           STAGE="${RUNNER_TEMP}/pakmap-dist"
