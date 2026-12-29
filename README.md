@@ -101,7 +101,7 @@ git clone https://github.com/kenjaku-dev/pakmap.git && cd pakmap
 ./install.sh              # installs/updates CLI (+ GUI automatically if already installed)
 ./install.sh --gui        # install or update both CLI and Desktop GUI
 ./install.sh --user       # no sudo: installs into ~/.local/bin and ~/.local/share
-./install.sh --latest     # fetch the newest GitHub release instead of pinned v2.0.1
+./install.sh --latest     # fetch the newest GitHub release instead of pinned v2.2.0
 ./install.sh --check      # print pinned vs installed vs latest versions without modifying files
 ```
 
@@ -115,13 +115,13 @@ git clone https://github.com/kenjaku-dev/pakmap.git && cd pakmap
 
 </details>
 
-### 2. Desktop GUI Tarball (`v2.0.1`) or Source Build
+### 2. Desktop GUI Tarball (`v2.2.0`) or Source Build
 
-Each GitHub release ships `pakmap-gui-2.0.1-x86_64-linux.tar.gz` containing the `usr/` install tree (`pakmap-gui` binary, `.desktop` file, AppStream metadata, screenshots, and `hicolor` PNG icons):
+Each GitHub release ships `pakmap-gui-2.2.0-x86_64-linux.tar.gz` containing the `usr/` install tree (`pakmap-gui` binary, `.desktop` file, AppStream metadata, screenshots, and `hicolor` PNG icons):
 
 ```bash
 # Prebuilt GitHub release tarball (run as root or extract with sudo tar -C /)
-tar xzf pakmap-gui-2.0.1-x86_64-linux.tar.gz -C /
+tar xzf pakmap-gui-2.2.0-x86_64-linux.tar.gz -C /
 
 # Or build and install from source (run make gui-release as your regular user first):
 env PATH="$HOME/.local/bin:$PATH" make gui-release
@@ -144,7 +144,7 @@ make zig-test
 
 ### 4. AUR PKGBUILDs & System Dependencies
 
-Release-ready Arch packaging templates live in [`packaging/aur/pakmap/`](packaging/aur/pakmap/) and [`packaging/aur/pakmap-gui/`](packaging/aur/pakmap-gui/). Maintainers can run the release preflight check with `make aur-guard V=v2.0.1`.
+Release-ready Arch packaging templates live in [`packaging/aur/pakmap/`](packaging/aur/pakmap/) and [`packaging/aur/pakmap-gui/`](packaging/aur/pakmap-gui/). Maintainers can run the release preflight check with `make aur-guard V=v2.2.0`.
 
 | Target | Required Dependencies | Optional Dependencies |
 |---|---|---|

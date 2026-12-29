@@ -12,7 +12,7 @@ rust-version = "1.90"
 
 [package]
 name = "pakmap"
-version = "2.0.1"
+version = "2.2.0"
 edition = "2024"
 description = "Fast Arch Linux package explorer (Zig CLI/TUI/RPC + Tauri 2 GUI)"
 authors = ["achraf"]

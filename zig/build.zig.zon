@@ -1,6 +1,6 @@
 .{
     .name = .pakmap,
-    .version = "2.0.1",
+    .version = "2.2.0",
     .fingerprint = 0x9e79f134d157b2d7,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{},
