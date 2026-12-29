@@ -124,6 +124,8 @@ pub fn parse(allocator: std.mem.Allocator, args: []const []const u8) ParseResult
                 cli.show_config = true;
             } else if (std.mem.eql(u8, name, "--news")) {
                 cli.news = true;
+            } else if (std.mem.eql(u8, name, "--rpc")) {
+                cli.rpc = true;
             } else if (std.mem.eql(u8, name, "--generate-man")) {
                 cli.generate_man = true;
             } else if (std.mem.eql(u8, name, "--config")) {

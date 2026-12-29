@@ -8,7 +8,7 @@ PAKMAP_BIN ?= target/release/pakmap
 # vendored aws-lc-sys build unless the caller explicitly overrides it.
 export AWS_LC_SYS_USE_SYSTEM ?= 0
 
-.PHONY: help build release install install-assets test fmt clippy clean run aur-guard gui-dev gui-release gui-e2e install-gui install-gui-assets uninstall-gui
+.PHONY: help build release release-fast zig-build zig-release zig-test zig-fmt install-zig install install-assets test fmt clippy check check-workspace timings clean run aur-guard gui-dev gui-release gui-e2e install-gui install-gui-assets uninstall-gui dev update-db
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -19,6 +19,28 @@ build: ## Debug build
 release: ## Optimized release build (z + lto + strip)
 	cargo build --release
 	@ls -lh target/release/pakmap
+
+release-fast: ## Fast local optimized CLI build (thin LTO + 16 CGUs; not for official releases)
+	cargo build --profile release-fast
+	@ls -lh target/release-fast/pakmap
+
+zig-build: ## Debug build of the native Zig CLI/TUI/RPC binary
+	cd zig && zig build
+
+zig-release: ## Optimized ReleaseSmall Zig CLI/TUI/RPC binary (~1.3 MiB)
+	cd zig && zig build -Doptimize=ReleaseSmall
+	@ls -lh zig/zig-out/bin/pakmap-zig
+
+zig-test: ## Format check + all Zig unit & 12 golden TUI snapshot tests (offline)
+	cd zig && zig fmt --check . && PAKMAP_SKIP_LIVE=1 zig build test --summary all
+
+zig-fmt: ## Format Zig sources
+	cd zig && zig fmt .
+
+install-zig: zig-release ## Install native Zig pakmap binary + completions/man (DESTDIR/PREFIX aware)
+	install -Dm755 zig/zig-out/bin/pakmap-zig $(DESTDIR)$(PREFIX)/bin/pakmap
+	$(MAKE) install-assets PAKMAP_BIN=zig/zig-out/bin/pakmap-zig DESTDIR=$(DESTDIR) PREFIX=$(PREFIX)
+	@echo "Installed Zig pakmap to $(DESTDIR)$(PREFIX)/bin/pakmap"
 
 install: release install-assets ## Install the CLI binary + completions/man (DESTDIR/PREFIX aware for assets)
 	cargo install --path . --force
@@ -53,7 +75,10 @@ clippy: ## Lint
 check: ## cargo check — fast dev-loop feedback (no codegen, no binary)
 	cargo check
 
-aur-guard: ## Fail-closed AUR publish pre-flight: make aur-guard V=v0.13.1
+check-workspace: ## Type-check all workspace targets (pakmap + pakmap-gui)
+	cargo check --workspace --all-targets
+
+aur-guard: ## Fail-closed AUR publish pre-flight: make aur-guard V=v2.0.0
 	scripts/aur-publish-guard.sh "$(V)"
 
 timings: ## debug build with the timing report -> target/cargo-timings/cargo-timing.html

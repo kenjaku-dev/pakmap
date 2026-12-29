@@ -26,7 +26,7 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel rust git pkgconf pacman nodejs appstream desktop-file-utils
+          pacman -S --noconfirm --needed base-devel rust zig pcre2 git pkgconf pacman nodejs appstream desktop-file-utils
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory '*'
 
@@ -53,26 +53,22 @@ jobs:
           # against webkit2gtk, which is installed there, not in Verify.
           appstreamcli validate --no-net --override cid-desktopapp-is-not-rdns=info gui/desktop/pakmap-gui.metainfo.xml
           desktop-file-validate gui/desktop/pakmap-gui.desktop
+          bash scripts/version-sync.sh
+          (cd zig && zig fmt --check . && PAKMAP_SKIP_LIVE=1 zig build test --summary all)
           pacman -Sy --noconfirm
           cargo test --locked --test integration_search
 
-      - name: Build release binary
+      - name: Build release binary (Zig native CLI/TUI/RPC)
         id: build
         run: |
-          # -p pakmap (v0.9.2): the bare `cargo build --release` used to compile
-          # the whole workspace — including pakmap-gui WITHOUT the custom-protocol
-          # feature, which is then rebuilt entirely in the GUI step. Building
-          # only the CLI here drops that wasted full GUI compile.
-          cargo build --release --locked -p pakmap
+          (cd zig && zig build -Doptimize=ReleaseSmall)
           VERSION="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           STAGE="${RUNNER_TEMP}/pakmap-dist"
           mkdir -p "$STAGE"
-          cp target/release/pakmap "$STAGE/pakmap"
-          # v0.11.0: generate the integration artifacts from this exact binary
-          # (same clap parser as the AUR PKGBUILD) so completions/man can never
-          # drift from the released CLI. The release-gate checker below fails
-          # the job if any of them is missing from the tarball.
+          cp zig/zig-out/bin/pakmap-zig "$STAGE/pakmap"
+          # v2.0.0: generate completions & man page from the native Zig binary
+          # so shipped assets stay 100% in sync with the CLI spec.
           "$STAGE/pakmap" --generate-completions bash > "$STAGE/pakmap.bash"
           "$STAGE/pakmap" --generate-completions zsh  > "$STAGE/_pakmap"
           "$STAGE/pakmap" --generate-completions fish > "$STAGE/pakmap.fish"
@@ -84,7 +80,7 @@ jobs:
           cp README.md "$STAGE/"
           tar -C "$STAGE" -czf "${RUNNER_TEMP}/pakmap-${VERSION}-x86_64-linux.tar.gz" .
           bash scripts/check-release-assets.sh "${RUNNER_TEMP}/pakmap-${VERSION}-x86_64-linux.tar.gz"
-          ls -lh target/release/pakmap "${RUNNER_TEMP}/pakmap-${VERSION}-x86_64-linux.tar.gz"
+          ls -lh zig/zig-out/bin/pakmap-zig "${RUNNER_TEMP}/pakmap-${VERSION}-x86_64-linux.tar.gz"
           echo "artifact=${RUNNER_TEMP}/pakmap-${VERSION}-x86_64-linux.tar.gz" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact (always)

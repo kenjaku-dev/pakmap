@@ -9,7 +9,7 @@
 
 **One fast package explorer for Arch Linux — Official Repos (`libalpm`), AUR (`RPC v5`), Flatpak, and AppImage.**
 
-*Scriptable CLI &nbsp;·&nbsp; Keyboard-First TUI (`ratatui`) &nbsp;·&nbsp; Native Desktop GUI (`Tauri 2`)*
+*Scriptable CLI (`Zig 0.17.1`) &nbsp;·&nbsp; Keyboard-First TUI (`Zig`) &nbsp;·&nbsp; Headless `--rpc` &nbsp;·&nbsp; Native Desktop GUI (`Tauri 2`)*
 
 <br />
 
@@ -19,7 +19,8 @@
 [![Benchmarks](https://img.shields.io/badge/Benchmarks-Report-38bdf8?style=flat)](https://kenjaku-dev.github.io/pakmap/benchmark.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Arch Linux](https://img.shields.io/badge/Arch%20Linux-pacman%205.1%2B-1793d1?logo=archlinux&logoColor=white)
-![Rust](https://img.shields.io/badge/Rust-1.90%2B-orange?logo=rust&logoColor=white)
+![Zig](https://img.shields.io/badge/Zig-0.17.1-f7a41d?logo=zig&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.90%2B%20(GUI)-orange?logo=rust&logoColor=white)
 
 <p>
   <a href="#preview">Preview</a> &nbsp;•&nbsp;
@@ -36,7 +37,7 @@
 
 ---
 
-**pakmap** brings official pacman repositories (directly via `libalpm`), the AUR (`RPC v5`), Flatpak, and local AppImages into a single fast Rust toolset—usable as a scriptable CLI with JSON output, an interactive terminal UI, or a lightweight Tauri 2 desktop application.
+**pakmap v2.0.0** brings official pacman repositories (directly via `libalpm`), the AUR (`RPC v5`), Flatpak, and local AppImages into a single ultra-lightweight **Zig `0.17.1`** CLI/TUI/RPC engine (~1.3 MiB `ReleaseSmall` binary, 0 external deps) paired with a native Tauri 2 desktop application.
 
 ## Why pakmap
 
@@ -100,7 +101,7 @@ git clone https://github.com/kenjaku-dev/pakmap.git && cd pakmap
 ./install.sh              # installs/updates CLI (+ GUI automatically if already installed)
 ./install.sh --gui        # install or update both CLI and Desktop GUI
 ./install.sh --user       # no sudo: installs into ~/.local/bin and ~/.local/share
-./install.sh --latest     # fetch the newest GitHub release instead of pinned v0.13.1
+./install.sh --latest     # fetch the newest GitHub release instead of pinned v2.0.0
 ./install.sh --check      # print pinned vs installed vs latest versions without modifying files
 ```
 
@@ -114,13 +115,13 @@ git clone https://github.com/kenjaku-dev/pakmap.git && cd pakmap
 
 </details>
 
-### 2. Desktop GUI Tarball (`v0.13.1`) or Source Build
+### 2. Desktop GUI Tarball (`v2.0.0`) or Source Build
 
-Each GitHub release ships `pakmap-gui-0.13.1-x86_64-linux.tar.gz` containing the `usr/` install tree (`pakmap-gui` binary, `.desktop` file, AppStream metadata, screenshots, and `hicolor` PNG icons):
+Each GitHub release ships `pakmap-gui-2.0.0-x86_64-linux.tar.gz` containing the `usr/` install tree (`pakmap-gui` binary, `.desktop` file, AppStream metadata, screenshots, and `hicolor` PNG icons):
 
 ```bash
 # Prebuilt GitHub release tarball (run as root or extract with sudo tar -C /)
-tar xzf pakmap-gui-0.13.1-x86_64-linux.tar.gz -C /
+tar xzf pakmap-gui-2.0.0-x86_64-linux.tar.gz -C /
 
 # Or build and install from source (run make gui-release as your regular user first):
 env PATH="$HOME/.local/bin:$PATH" make gui-release
@@ -130,28 +131,24 @@ sudo make install-gui
 > [!IMPORTANT]
 > Always build the release GUI via `make gui-release` (which passes `--features tauri/custom-protocol`). Compiling `pakmap-gui` in release mode without that feature embeds no `dist/` bundle and causes the webview to show `"Connection refused"`.
 
-### 3. CLI From Source (`cargo` / `Makefile` / `update.sh`)
+### 3. CLI / TUI From Source (`zig` / `Makefile` / `cargo`)
 
 ```bash
-# Install CLI directly with Cargo (package target required since the workspace holds 2 binaries)
-cargo install --git https://github.com/kenjaku-dev/pakmap --locked pakmap
+# Build & install the native Zig v2.0.0 CLI + TUI + --rpc binary (~1.3 MiB) + completions/man:
+make zig-release
+sudo make install-zig
 
-# Or install CLI + bash/zsh/fish completions + man page from a local clone:
-make install
-
-# Existing source checkout fast-forward updater:
-./update.sh               # rebuild CLI + sudo reinstall to /usr/local/bin
-./update.sh --user        # rebuild + reinstall to ~/.cargo/bin (no sudo)
-./update.sh --gui         # also rebuild + reinstall pakmap-gui
+# Run all Zig unit tests + 12 TUI golden snapshots offline:
+make zig-test
 ```
 
 ### 4. AUR PKGBUILDs & System Dependencies
 
-Release-ready Arch packaging templates live in [`packaging/aur/pakmap/`](packaging/aur/pakmap/) and [`packaging/aur/pakmap-gui/`](packaging/aur/pakmap-gui/). Maintainers can run the release preflight check with `make aur-guard V=v0.13.1`.
+Release-ready Arch packaging templates live in [`packaging/aur/pakmap/`](packaging/aur/pakmap/) and [`packaging/aur/pakmap-gui/`](packaging/aur/pakmap-gui/). Maintainers can run the release preflight check with `make aur-guard V=v2.0.0`.
 
 | Target | Required Dependencies | Optional Dependencies |
 |---|---|---|
-| **CLI / TUI (`pakmap`)** | `pacman >= 5.1` (`libalpm`), `pacman-contrib` (`paccache`), `git`, `base-devel` (Rust `>= 1.90` to build) | `flatpak` (Flatpak search/ops), `squashfs-tools` (`unsquashfs` for `pakmap appimage`) |
+| **CLI / TUI / RPC (`pakmap`)** | `pacman >= 5.1` (`libalpm`), `pcre2`, `pacman-contrib` (`paccache`), `git`, `base-devel` (`zig >= 0.17.1` to build) | `flatpak` (Flatpak search/ops), `squashfs-tools` (`unsquashfs` for `pakmap appimage`) |
 | **Desktop GUI (`pakmap-gui`)** | Above + `webkit2gtk-4.1`, `gtk3`, `polkit` (`pkexec`) (`nodejs` + `pnpm` to build) | `libayatana-appindicator` (system tray; degrades cleanly if absent), `flatpak` |
 
 ---

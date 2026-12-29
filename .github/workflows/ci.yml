@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
+      zig: ${{ steps.filter.outputs.zig }}
       landing: ${{ steps.filter.outputs.landing }}
       gui: ${{ steps.filter.outputs.gui }}
     steps:
@@ -40,6 +41,14 @@ jobs:
               - 'scripts/**'
               - 'packaging/aur/**'
               - 'gui/desktop/**'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/release.yml'
+            zig:
+              - 'zig/**'
+              - 'docs/settings.md'
+              - 'tests/snapshots/tui/**'
+              - 'Makefile'
+              - 'scripts/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/release.yml'
             landing:
@@ -129,6 +138,40 @@ jobs:
         run: |
           cargo build --release --locked
           ls -lh target/release/pakmap
+
+  zig:
+    name: Zig (fmt · test · ReleaseSmall)
+    needs: changes
+    if: needs.changes.outputs.zig == 'true'
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 20
+    steps:
+      - name: Install Zig toolchain
+        run: |
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed zig base-devel git pkgconf pacman pcre2
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory '*'
+
+      - uses: actions/checkout@v4
+
+      - name: Format check
+        run: cd zig && zig fmt --check .
+
+      - name: Unit tests & 12 TUI golden snapshots (offline)
+        env:
+          PAKMAP_SKIP_LIVE: "1"
+        run: cd zig && zig build test --summary all
+
+      - name: ReleaseSmall binary & version smoke
+        run: |
+          cd zig
+          zig build -Doptimize=ReleaseSmall
+          ls -lh zig-out/bin/pakmap-zig
+          ./zig-out/bin/pakmap-zig --version
 
   gui:
     name: GUI (frontend build · clippy · check)
@@ -245,7 +288,7 @@ jobs:
 
   ci-ok:
     name: CI OK
-    needs: [changes, rust, gui, landing]
+    needs: [changes, rust, zig, gui, landing]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -253,16 +296,22 @@ jobs:
       - name: Require relevant jobs to succeed
         run: |
           rust="${{ needs.changes.outputs.rust }}"
+          zig="${{ needs.changes.outputs.zig }}"
           gui="${{ needs.changes.outputs.gui }}"
           landing="${{ needs.changes.outputs.landing }}"
           rust_result="${{ needs.rust.result }}"
+          zig_result="${{ needs.zig.result }}"
           gui_result="${{ needs.gui.result }}"
           landing_result="${{ needs.landing.result }}"
-          echo "rust=$rust ($rust_result) gui=$gui ($gui_result) landing=$landing ($landing_result)"
+          echo "rust=$rust ($rust_result) zig=$zig ($zig_result) gui=$gui ($gui_result) landing=$landing ($landing_result)"
 
           fail=0
           if [ "$rust" = "true" ] && [ "$rust_result" != "success" ]; then
             echo "::error::Rust CI failed or was cancelled"
+            fail=1
+          fi
+          if [ "$zig" = "true" ] && [ "$zig_result" != "success" ]; then
+            echo "::error::Zig CI failed or was cancelled"
             fail=1
           fi
           if [ "$gui" = "true" ] && [ "$gui_result" != "success" ]; then
@@ -273,7 +322,7 @@ jobs:
             echo "::error::Landing CI failed or was cancelled"
             fail=1
           fi
-          if [ "$rust" != "true" ] && [ "$gui" != "true" ] && [ "$landing" != "true" ]; then
+          if [ "$rust" != "true" ] && [ "$zig" != "true" ] && [ "$gui" != "true" ] && [ "$landing" != "true" ]; then
             echo "No tracked paths changed — OK"
           fi
           exit "$fail"

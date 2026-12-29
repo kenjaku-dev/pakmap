@@ -1,6 +1,6 @@
 [package]
 name = "pakmap-gui"
-version = "0.13.1"
+version = "2.0.0"
 edition = "2024"
 description = "pakmap desktop GUI (Tauri 2) — search/install/remove Arch repo, AUR and Flatpak packages"
 authors = ["achraf"]
@@ -20,7 +20,7 @@ pakmap = { path = "../..", default-features = false }
 tauri = { version = "2.12", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 tauri-plugin-opener = "2"
-tracing = "0.1"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]

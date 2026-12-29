@@ -9,6 +9,8 @@
 #     install.sh                        PAKMAP_VERSION="..."
 #     pakmap-landing/src/lib/version.ts export const PAKMAP_VERSION = "...";
 #     packaging/aur/*/PKGBUILD          pkgver=...
+#     zig/src/version.zig               pakmap_version / user_agent
+#     zig/build.zig.zon                 .version = "..."
 #
 #   scripts/version-sync.sh        check mode: exit 0 = every copy matches,
 #                                  exit 1 = mismatch list on stderr
@@ -180,6 +182,34 @@ for kb in "$ROOT"/packaging/aur/*/PKGBUILD; do
   fi
 done
 shopt -u nullglob
+
+# Zig core version constants (zig/src/version.zig + zig/build.zig.zon)
+if [[ -f "$ROOT/zig/src/version.zig" ]]; then
+  current="$(sed -n 's/^pub const pakmap_version: \[\]const u8 = "\(.*\)";$/\1/p' "$ROOT/zig/src/version.zig" | head -n 1)"
+  if [[ -n $current && $current != "$VER" ]]; then
+    if [[ $FIX -eq 1 ]]; then
+      sed -i "s|^pub const pakmap_version: \[\]const u8 = \".*\";|pub const pakmap_version: []const u8 = \"$VER\";|" "$ROOT/zig/src/version.zig"
+      sed -i "s|^pub const user_agent: \[\]const u8 = \"pakmap/.*\";|pub const user_agent: []const u8 = \"pakmap/$VER\";|" "$ROOT/zig/src/version.zig"
+      echo "fixed zig/src/version.zig -> $VER"
+    else
+      printf 'MISMATCH zig/src/version.zig: %s (Cargo.toml: %s)\n' "'$current'" "$VER" >&2
+      fail=1
+    fi
+  fi
+fi
+
+if [[ -f "$ROOT/zig/build.zig.zon" ]]; then
+  current="$(sed -n 's/^[[:space:]]*\.version = "\(.*\)",$/\1/p' "$ROOT/zig/build.zig.zon" | head -n 1)"
+  if [[ -n $current && $current != "$VER" ]]; then
+    if [[ $FIX -eq 1 ]]; then
+      sed -i "s|^\([[:space:]]*\.version = \"\)[^\"]*\",|\1$VER\",|" "$ROOT/zig/build.zig.zon"
+      echo "fixed zig/build.zig.zon -> $VER"
+    else
+      printf 'MISMATCH zig/build.zig.zon: %s (Cargo.toml: %s)\n' "'$current'" "$VER" >&2
+      fail=1
+    fi
+  fi
+fi
 
 if [[ $fail -eq 1 ]]; then
   exit 1

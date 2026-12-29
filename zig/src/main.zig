@@ -29,6 +29,8 @@ pub const install = @import("install/mod.zig");
 pub const sources = @import("sources/mod.zig");
 pub const appimage = @import("appimage/mod.zig");
 pub const settings = @import("settings/mod.zig");
+pub const tui = @import("tui/mod.zig");
+pub const rpc = @import("rpc.zig");
 pub const cli = @import("cli/mod.zig");
 pub const output = @import("output.zig");
 
@@ -616,6 +618,12 @@ pub fn main(init: std.process.Init) !void {
     var http_client: http.Client = .{ .allocator = gpa, .io = io };
     defer http_client.deinit();
 
+    // Headless NDJSON RPC server (`pakmap --rpc`)
+    if (opts.rpc) {
+        try rpc.runServer(gpa, io, cfg, opts.config_path, env);
+        return;
+    }
+
     // --info <PKG>
     if (opts.info) |pkg_name| {
         var pkg = info.resolveInfo(gpa, io, &http_client, pkg_name, aur_cfg, cfg, env) catch {
@@ -627,7 +635,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    // Explicit --tui check (full libvaxis TUI lands in Phase 6)
+    // Explicit --tui launch (requires interactive TTY)
     if (opts.tui and !opts.no_tui and !opts.json) {
         const is_tty = (Io.File.stdout().isTty(io) catch false) and (Io.File.stdin().isTty(io) catch false);
         if (!is_tty) {
@@ -636,8 +644,11 @@ pub fn main(init: std.process.Init) !void {
             eprint(io, "Tip: In headless/CI, use --json or --no-tui\n", .{});
             std.process.exit(1);
         }
-        eprint(io, "Note: interactive TUI (libvaxis) lands in Phase 6. Use pakmap <query> --no-tui or --json.\n", .{});
-        std.process.exit(1);
+        tui.runWithConfig(gpa, io, opts.query orelse "", opts, cfg, env) catch |err| {
+            eprint(io, "TUI error: {s}\n", .{@errorName(err)});
+            std.process.exit(1);
+        };
+        return;
     }
 
     // One-shot commands
@@ -826,12 +837,22 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    // Search flow
+    // Search flow (bare `pakmap` on interactive TTY launches TUI when enabled)
     const query = blk: {
         if (opts.query) |q| {
             if (std.mem.trim(u8, q, " \t\r\n").len > 0) break :blk q;
         }
         if (opts.installed_only) break :blk "";
+        if (!opts.no_tui and !opts.json and cfg.tui.enabled) {
+            const is_tty = (Io.File.stdout().isTty(io) catch false) and (Io.File.stdin().isTty(io) catch false);
+            if (is_tty) {
+                tui.runWithConfig(gpa, io, "", opts, cfg, env) catch |err| {
+                    eprint(io, "TUI error: {s}\n", .{@errorName(err)});
+                    std.process.exit(1);
+                };
+                return;
+            }
+        }
         eprint(io, "Usage: pakmap <query>  or  pakmap --tui\n", .{});
         eprint(io, "Try 'pakmap --help' for more information.\n", .{});
         std.process.exit(2);
@@ -1063,6 +1084,8 @@ test {
     _ = sources;
     _ = appimage;
     _ = settings;
+    _ = tui;
+    _ = rpc;
     _ = cli;
     _ = output;
 }

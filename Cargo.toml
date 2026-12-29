@@ -12,9 +12,9 @@ rust-version = "1.90"
 
 [package]
 name = "pakmap"
-version = "0.13.1"
+version = "2.0.0"
 edition = "2024"
-description = "Fast package search for Arch/Artix official repos and AUR — written in Rust"
+description = "Fast Arch Linux package explorer (Zig CLI/TUI/RPC + Tauri 2 GUI)"
 authors = ["achraf"]
 license = "MIT"
 repository = "https://github.com/kenjaku-dev/pakmap"
@@ -43,6 +43,7 @@ cli = [
     "dep:clap_mangen",
     "dep:colored",
     "dep:indicatif",
+    "tokio/macros",
 ]
 tui = [
     "cli",
@@ -62,7 +63,7 @@ clap = { version = "4.5", optional = true, default-features = false, features = 
 # 1.85 <= workspace MSRV 1.90
 clap_complete = { version = "4.5", optional = true }
 clap_mangen = { version = "0.2", optional = true }
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "webpki-roots", "blocking", "gzip"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -71,8 +72,8 @@ thiserror = "2"
 alpm = "5"
 pacmanconf = "3"
 colored = { version = "3", optional = true }
-indicatif = { version = "0.18", optional = true }
-tracing = "0.1"
+indicatif = { version = "0.18", optional = true, default-features = false, features = ["unicode-width"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 regex = "1"
 url = "2"
@@ -80,10 +81,10 @@ url = "2"
 # transitive dep of rustls; promoted to a direct dependency here).
 sha2 = "0.10"
 # TUI stack — ratatui skill (0.30.1) + tui-design ecosystem-rust
-ratatui = { version = "0.30", optional = true, features = ["crossterm", "unstable-rendered-line-info"] }
+ratatui = { version = "0.30", optional = true, default-features = false, features = ["crossterm", "layout-cache", "underline-color", "unstable-rendered-line-info"] }
 crossterm = { version = "0.29", optional = true }
-color-eyre = { version = "0.6", optional = true }
-tui-input = { version = "0.15", optional = true }
+color-eyre = { version = "0.6", optional = true, default-features = false, features = ["track-caller"] }
+tui-input = { version = "0.15", optional = true, default-features = false, features = ["crossterm"] }
 dirs = "7"
 nix = { version = "0.31", features = ["user", "fs"] }
 unicode-width = { version = "0.2", optional = true }
@@ -99,6 +100,7 @@ getrandom = "0.3"
 assert_cmd = "2"
 predicates = "3"
 tempfile = "3"
+tokio = { version = "1", features = ["macros"] }
 toml = { version = "0.8", default-features = false, features = ["parse", "display"] }
 
 [profile.release]
@@ -117,3 +119,20 @@ opt-level = 0
 # rustc-feature only, no external tool required (CI unaffected).
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
+
+# Strip debuginfo from third-party crates, proc-macros, and build scripts in dev:
+# slashes target/debug/deps disk footprint and LLVM DWARF codegen RAM/time while
+# keeping line-table backtraces on workspace crates (`pakmap`, `pakmap-gui`).
+# `opt-level` stays 0 to avoid extra LLVM optimization RAM/time on 8 GiB hosts and CI.
+[profile.dev.package."*"]
+debug = 0
+
+[profile.dev.build-override]
+debug = 0
+
+# Optional fast local optimized profile for benchmarking/testing without waiting
+# on fat LTO + codegen-units=1. Official releases always use `[profile.release]`.
+[profile.release-fast]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
