@@ -87,7 +87,10 @@ pub fn originChip(arena: std.mem.Allocator, repo: []const u8) ![]u8 {
 }
 
 pub fn nameCap(interior: usize) usize {
-    const usable = (interior -| (CHIP_W + 1 + 4)) -| 40;
+    // On narrow terminals (<70 cols) reserve less trailing space so package names stay legible
+    // instead of collapsing to 8 characters with half the row blank.
+    const ver_reserve: usize = if (interior < 70) 22 else 40;
+    const usable = (interior -| (CHIP_W + 1 + 4)) -| ver_reserve;
     return std.math.clamp(usable, 8, NAME_MAX);
 }
 

@@ -245,6 +245,24 @@ pub const Buffer = struct {
         }
     }
 
+    /// Dim background cells outside `keep` so centered modals and popups stand out clearly.
+    pub fn dimOutside(self: *Buffer, keep: Rect) void {
+        var y: u16 = 0;
+        while (y < self.area.height) : (y += 1) {
+            var x: u16 = 0;
+            while (x < self.area.width) : (x += 1) {
+                const inside = x >= keep.x and x < keep.right() and y >= keep.y and y < keep.bottom();
+                if (!inside) {
+                    if (self.cellPtr(x, y)) |c| {
+                        c.modifier.dim = true;
+                        c.modifier.bold = false;
+                        c.modifier.reversed = false;
+                    }
+                }
+            }
+        }
+    }
+
     pub fn setStyleRect(self: *Buffer, r: Rect, style: Style) void {
         const clip = self.area.intersection(r);
         var y = clip.y;

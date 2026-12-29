@@ -50,11 +50,13 @@ pub fn regions(
     var stat_h: u16 = 1;
     var help_h: u16 = 1;
 
-    // Fit fixed heights within `total`, respecting `results_min` before starving results
+    // Fit fixed heights within `total`, respecting `results_min` without ever collapsing
+    // a bordered 3-row search box (inner height = 1) when the viewport has >= 7 rows.
     var fixed: u32 = @as(u32, tabs_h) + srch_h + filt_h + stat_h + help_h;
-    if (fixed + results_min > total and srch_h > 1) {
+    const min_srch: u16 = if (total >= 7 and search_h >= 3) 3 else 1;
+    if (fixed + results_min > total and srch_h > min_srch) {
         const excess: u32 = (fixed + results_min) - total;
-        const shrink: u16 = @intCast(@min(excess, srch_h - 1));
+        const shrink: u16 = @intCast(@min(excess, srch_h - min_srch));
         srch_h -= shrink;
         fixed -= shrink;
     }

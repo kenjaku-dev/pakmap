@@ -34,6 +34,10 @@ pub const rpc = @import("rpc.zig");
 pub const cli = @import("cli/mod.zig");
 pub const output = @import("output.zig");
 
+pub const std_options: std.Options = .{
+    .logFn = logging.logFn,
+};
+
 fn eprint(io: Io, comptime fmt: []const u8, args: anytype) void {
     var buf: [1024]u8 = undefined;
     var w: Io.File.Writer = .init(.stderr(), io, &buf);
@@ -590,7 +594,11 @@ pub fn main(init: std.process.Init) !void {
         }
     else blk: {
         var resolved = try settings.resolve(gpa, io, null, env);
-        for (resolved.warnings.items) |w| eprint(io, "{s}\n", .{w});
+        const might_tui = !opts.no_tui and !opts.json and
+            (opts.tui or (opts.query == null and !opts.installed_only and !opts.updates and !opts.orphans and !opts.stats and !opts.upgrade and !opts.clean and !opts.refresh and !opts.news and opts.info == null and opts.remove == null and !opts.rpc and opts.command == null));
+        if (!might_tui) {
+            for (resolved.warnings.items) |w| eprint(io, "{s}\n", .{w});
+        }
         const moved = resolved.config;
         // Free metadata only (ownership of `moved` transfers to `cfg`)
         for (resolved.origins.items) |*o| o.deinit(gpa);

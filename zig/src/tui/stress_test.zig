@@ -245,3 +245,73 @@ test "Phase 5 (break): rapid triggerSearch cancel/deinit lifecycle leaks 0 bytes
     app.inbox.waitWorkers();
     app.deinit();
 }
+
+test "UI repair: global Ctrl+C quits from filter/settings/popup, deduplicated categories, 60x14 search box, live streaming" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+
+    // 1. Ctrl+C quits from inline filter, settings modal, AND help popup
+    inline for ([_]u8{ 0, 1, 2 }) |case| {
+        var app = try App.init(gpa, io, "firefox");
+        defer app.deinit();
+        if (case == 0) {
+            app.filter_draft = .{};
+        } else if (case == 1) {
+            var cfg = try config.Config.initDefault(gpa);
+            defer cfg.deinit(gpa);
+            app.settings = try settings_modal.SettingsModal.init(gpa, cfg, &.{}, null);
+        } else {
+            app.popup = .help;
+        }
+        app.handleEvent(.{ .key = .{ .code = .{ .char = 'c' }, .modifiers = .{ .ctrl = true } } }, null);
+        try std.testing.expect(app.should_quit);
+    }
+
+    // 2. Settings modal categories rail has ZERO duplicate groups
+    {
+        var cfg = try config.Config.initDefault(gpa);
+        defer cfg.deinit(gpa);
+        var modal = try settings_modal.SettingsModal.init(gpa, cfg, &.{}, null);
+        defer modal.deinit(gpa);
+        for (modal.groups.items, 0..) |g, i| {
+            for (modal.groups.items[i + 1 ..]) |g2| {
+                try std.testing.expect(g != g2);
+            }
+        }
+    }
+
+    // 3. 60x14 with filter open preserves bordered Search box height == 3
+    const reg = ui.layout.regions(.{ .width = 60, .height = 14 }, true, 3, 8, true);
+    try std.testing.expectEqual(@as(u16, 3), reg.search.height);
+
+    // 4. highlight_symbol preserves trailing space across cloneConfig round-trip
+    {
+        var cfg = try config.Config.initDefault(gpa);
+        defer cfg.deinit(gpa);
+        cfg.tui.highlight_symbol = try gpa.dupe(u8, "▸ ");
+        var cloned = try settings_modal.cloneConfig(gpa, cfg);
+        defer cloned.deinit(gpa);
+        try std.testing.expectEqualStrings("▸ ", cloned.tui.highlight_symbol.?);
+    }
+
+    // 5. Staged .repo leg streams live into app.packages before .done arrives
+    {
+        var app = try App.init(gpa, io, "firefox");
+        defer app.deinit();
+        app.search_id = 1;
+        app.inbox.active_id.store(1, .release);
+        app.is_loading = true;
+        var pkgs: std.ArrayList(model.Package) = .empty;
+        try pkgs.append(gpa, try model.Package.minimal(gpa, "firefox", "130.0-1", "extra"));
+        app.inbox.push(.{
+            .search_id = 1,
+            .stage = .repo,
+            .query = try gpa.dupe(u8, "firefox"),
+            .packages = pkgs,
+        });
+        app.pollSearchResults();
+        try std.testing.expect(app.is_loading);
+        try std.testing.expectEqual(@as(usize, 1), app.packages.items.len);
+        try std.testing.expectEqualStrings("firefox", app.packages.items[0].name);
+    }
+}

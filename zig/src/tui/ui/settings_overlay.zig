@@ -75,6 +75,7 @@ pub fn drawSettingsModal(arena: std.mem.Allocator, buf: *buffer.Buffer, app: *co
         .height = h,
     };
 
+    if (!app.no_color) buf.dimOutside(popup_area);
     buf.clearRect(popup_area);
     const count = s.dirtyCount();
     const title = if (count > 0)
@@ -109,6 +110,8 @@ pub fn drawSettingsModal(arena: std.mem.Allocator, buf: *buffer.Buffer, app: *co
         .height = top_rect.height,
     };
 
+    const key_col: usize = if (inner.width >= 74) 24 else KEY_COL;
+
     // Entries column
     const ids = try s.visible(arena);
     const items = try arena.alloc([]const Line, ids.items.len);
@@ -130,7 +133,7 @@ pub fn drawSettingsModal(arena: std.mem.Allocator, buf: *buffer.Buffer, app: *co
             pal.text;
 
         var spans: std.ArrayList(Span) = .empty;
-        try spans.append(arena, .{ .content = try layout.fit(arena, meta.key, KEY_COL), .style = k_st });
+        try spans.append(arena, .{ .content = try layout.fit(arena, meta.key, key_col), .style = k_st });
         try spans.append(arena, .{ .content = " " });
         try spans.append(arena, .{ .content = try layout.fit(arena, val_text, VALUE_COL), .style = v_st });
         if (show_origin) {

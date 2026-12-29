@@ -9,6 +9,7 @@ const linux = std.os.linux;
 const style_mod = @import("style.zig");
 const Color = style_mod.Color;
 const Modifier = style_mod.Modifier;
+const logging = @import("../logging.zig");
 const buffer = @import("buffer.zig");
 const keys = @import("keys.zig");
 
@@ -191,13 +192,16 @@ pub const Terminal = struct {
     /// Suspend raw mode + altscreen, execute `ctx.run()`, drain input, and re-enter TUI cleanly.
     pub fn suspendForShell(self: *Terminal) void {
         self.leaveRawAndAltScreen();
+        logging.setTuiPaused(true);
         self.in_len = 0;
         drainInput();
     }
 
     pub fn resumeFromShell(self: *Terminal) !void {
+        logging.setTuiPaused(false);
         self.enterRawAndAltScreen() catch |e| {
             self.leaveRawAndAltScreen();
+            logging.setTuiPaused(true);
             return e;
         };
         self.in_len = 0;
@@ -255,9 +259,16 @@ pub const Terminal = struct {
                     cur_bg = bc.bg;
                     cur_mod = bc.modifier;
                 }
-                try w.writeAll(bc.symbol());
-                const cw: u16 = @intCast(@max(buffer.displayWidth(bc.symbol()), 1));
-                last_x = x +| cw;
+                const sym = bc.symbol();
+                try w.writeAll(sym);
+                const cw: u16 = @intCast(@max(buffer.displayWidth(sym), 1));
+                // Force explicit CUP on the next cell after any non-ASCII/emoji/wide glyph
+                // so terminal wcwidth differences never shift borders or duplicate glyphs.
+                if (sym.len > 1 or cw != 1) {
+                    last_x = std.math.maxInt(u16);
+                } else {
+                    last_x = x +| cw;
+                }
                 last_y = y;
             }
         }
@@ -430,22 +441,8 @@ pub fn decodeNext(bytes: []const u8, final: bool) DecodeResult {
         if (b1 == 0x7f or b1 == 0x08) {
             return .{ .event = .{ .key = .{ .code = .backspace, .modifiers = .{ .alt = true } } }, .consumed = 2 };
         }
-        if (b1 >= 0x20 and b1 < 0x7f) {
-            return .{ .event = .{ .key = .{ .code = .{ .char = b1 }, .modifiers = .{ .alt = true } } }, .consumed = 2 };
-        }
-        if (b1 >= 0x80) {
-            const len = std.unicode.utf8ByteSequenceLength(b1) catch {
-                return .{ .event = .{ .key = .{ .code = .esc } }, .consumed = 1 };
-            };
-            if (1 + len > bytes.len) {
-                if (!final) return .{ .incomplete = true };
-                return .{ .event = .{ .key = .{ .code = .esc } }, .consumed = 1 };
-            }
-            const cp = std.unicode.utf8Decode(bytes[1 .. 1 + len]) catch {
-                return .{ .event = .{ .key = .{ .code = .esc } }, .consumed = 1 };
-            };
-            return .{ .event = .{ .key = .{ .code = .{ .char = cp }, .modifiers = .{ .alt = true } } }, .consumed = 1 + len };
-        }
+        // Any other byte after ESC is treated as lone ESC (consuming only 0x1b) so
+        // rapid `Esc` followed by `?`, `S`, `q`, `j`, `k` never gets swallowed as unbound Alt+<char>.
         return .{ .event = .{ .key = .{ .code = .esc } }, .consumed = 1 };
     }
 
@@ -625,9 +622,12 @@ test "Phase 2: decodeNext streams batched events, split UTF-8, modified CSI, F1-
     const alt_bs = decodeInput("\x1b\x7f").?.key;
     try std.testing.expectEqual(keys.KeyCode.backspace, alt_bs.code);
     try std.testing.expect(alt_bs.modifiers.alt);
-    const alt_ar = decodeInput("\x1bب").?.key;
-    try std.testing.expectEqual(keys.KeyCode{ .char = 'ب' }, alt_ar.code);
-    try std.testing.expect(alt_ar.modifiers.alt);
+    // Rapid Esc + 'S' must decode as Esc (1 byte) followed by 'S', never swallowed as Alt+S
+    const esc_s1 = decodeNext("\x1bS", false);
+    try std.testing.expectEqual(keys.KeyCode.esc, esc_s1.event.?.key.code);
+    try std.testing.expectEqual(@as(usize, 1), esc_s1.consumed);
+    const esc_s2 = decodeNext("\x1bS"[esc_s1.consumed..], false);
+    try std.testing.expectEqual(keys.KeyCode{ .char = 'S' }, esc_s2.event.?.key.code);
     const ctrl_sp = decodeInput("\x00").?.key;
     try std.testing.expectEqual(keys.KeyCode{ .char = ' ' }, ctrl_sp.code);
     try std.testing.expect(ctrl_sp.modifiers.ctrl);

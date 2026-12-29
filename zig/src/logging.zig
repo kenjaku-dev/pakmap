@@ -5,6 +5,61 @@ const linux = std.os.linux;
 
 const valid_levels = [_][]const u8{ "off", "error", "warn", "info", "debug", "trace" };
 
+var g_tui_active: std.atomic.Value(bool) = .init(false);
+var g_tui_paused: std.atomic.Value(bool) = .init(false);
+var g_tui_log_fd: std.atomic.Value(i32) = .init(-1);
+
+pub fn setTuiActive(active: bool, file_fd: ?linux.fd_t) void {
+    if (active) {
+        g_tui_log_fd.store(if (file_fd) |fd| @intCast(fd) else -1, .release);
+        g_tui_paused.store(false, .release);
+        g_tui_active.store(true, .release);
+    } else {
+        g_tui_active.store(false, .release);
+        g_tui_paused.store(false, .release);
+        g_tui_log_fd.store(-1, .release);
+    }
+}
+
+pub fn setTuiPaused(paused: bool) void {
+    g_tui_paused.store(paused, .release);
+}
+
+pub fn isTuiSilenced() bool {
+    return g_tui_active.load(.acquire) and !g_tui_paused.load(.acquire);
+}
+
+fn writeAllFd(fd: linux.fd_t, data: []const u8) void {
+    var off: usize = 0;
+    while (off < data.len) {
+        const rc = linux.write(fd, data.ptr + off, data.len - off);
+        const e = linux.errno(rc);
+        if (e == .INTR) continue;
+        if (e != .SUCCESS) return;
+        off += rc;
+    }
+}
+
+/// Custom `std_options.logFn`: routes logs to stderr in CLI mode, and NEVER to stderr
+/// while the interactive TUI owns the alternate screen (writes only to `debug.log_file` if set).
+pub fn logFn(
+    comptime level: std.log.Level,
+    comptime scope: @EnumLiteral(),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    if (isTuiSilenced()) {
+        const fd = g_tui_log_fd.load(.acquire);
+        if (fd < 0) return;
+        var buf: [1024]u8 = undefined;
+        const prefix = "[" ++ comptime level.asText() ++ "] ";
+        const line = std.fmt.bufPrint(&buf, prefix ++ format ++ "\n", args) catch return;
+        writeAllFd(@intCast(fd), line);
+        return;
+    }
+    std.log.defaultLog(level, scope, format, args);
+}
+
 /// Resolved log directive string: non-blank env wins, else verbose ladder (1=info, 2=debug, 3+=trace),
 /// else configured level (unknown fails open to "warn").
 pub fn resolveLogDirective(

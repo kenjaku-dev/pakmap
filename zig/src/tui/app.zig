@@ -1447,6 +1447,7 @@ pub const App = struct {
                 },
                 .repo, .aur, .flatpak => {
                     const cnt = msg.packages.items.len;
+                    for (msg.packages.items) |*p| sanitizePackage(self.allocator, p);
                     if (self.staged_search_id != msg.search_id) {
                         model.deinitPackages(self.allocator, &self.staged_packages);
                         self.staged_packages = msg.packages;
@@ -1462,6 +1463,40 @@ pub const App = struct {
                         msg.packages.clearRetainingCapacity();
                     }
                     if (self.legs) |*l| l.applyLeg(self.allocator, msg.stage, cnt, msg.err_msg);
+                    // Stream arrived packages live into the visible list immediately so users
+                    // see repo/AUR results in <1s instead of staring at a blank list waiting for Flatpak.
+                    if (self.staged_packages.items.len > 0) {
+                        var live: std.ArrayList(model.Package) = .empty;
+                        var ok = true;
+                        live.ensureTotalCapacity(self.allocator, self.staged_packages.items.len) catch {
+                            ok = false;
+                        };
+                        if (ok) {
+                            for (self.staged_packages.items) |p| {
+                                const cp = p.clone(self.allocator) catch {
+                                    ok = false;
+                                    break;
+                                };
+                                live.appendAssumeCapacity(cp);
+                            }
+                        }
+                        if (ok) {
+                            if (self.mode == .updates) {
+                                if (live.items.len > 1) std.mem.sort(model.Package, live.items, {}, cmpUpdatesPkg);
+                                if (self.limit > 0 and live.items.len > self.limit) {
+                                    for (live.items[self.limit..]) |*drop| drop.deinit(self.allocator);
+                                    live.items.len = self.limit;
+                                }
+                            }
+                            const keep = if (self.selectedPackageName()) |n| self.allocator.dupe(u8, n) catch null else null;
+                            defer if (keep) |k| self.allocator.free(k);
+                            model.deinitPackages(self.allocator, &self.packages);
+                            self.packages = live;
+                            self.resyncKeepingRow(keep);
+                        } else {
+                            model.deinitPackages(self.allocator, &live);
+                        }
+                    }
                     if (self.mode == .search) {
                         var ibuf: [160]u8 = undefined;
                         const interim = std.fmt.bufPrint(
@@ -1535,6 +1570,11 @@ pub const App = struct {
     pub fn handleEvent(self: *App, ev: keys.Event, term: ?*term_mod.Terminal) void {
         switch (ev) {
             .key => |ke| {
+                // Global Ctrl+C always exits cleanly from any popup, modal, or inline filter
+                if (ke.modifiers.ctrl and ke.code.eql(.{ .char = 'c' })) {
+                    self.should_quit = true;
+                    return;
+                }
                 if (self.status_kind == .err) self.status_kind = .info;
                 if (self.popup.class()) |pcls| {
                     if (keys.resolve(.popup, keys.Ctx.popupCtx(pcls), ke)) |act| {

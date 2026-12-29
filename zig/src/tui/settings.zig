@@ -202,7 +202,7 @@ pub const SettingsModal = struct {
         self.groups.clearRetainingCapacity();
         for (ids.items) |i| {
             const g = self.rows.items[i].meta.group;
-            if (self.groups.items.len == 0 or self.groups.items[self.groups.items.len - 1] != g) {
+            if (std.mem.indexOfScalar(catalog.Group, self.groups.items, g) == null) {
                 try self.groups.append(allocator, g);
             }
         }

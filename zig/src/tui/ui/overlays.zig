@@ -207,6 +207,7 @@ fn drawScrollable(
 ) !void {
     const pal = app.palette();
     const sp = (try buildScrollPopup(arena, app, area)) orelse return;
+    if (!app.no_color) buf.dimOutside(sp.rect);
     buf.clearRect(sp.rect);
     const inner = buf.drawBlock(sp.rect, app.border_type, title, border_style, pal.popup_bg);
 
@@ -288,6 +289,7 @@ fn drawConfirmDialog(
 
     const content_h = try buffer.wrappedLineCount(arena, text.items, inner_w);
     const popup_area = layout.popupRectFit(sz[0], content_h, area);
+    if (!app.no_color) buf.dimOutside(popup_area);
     buf.clearRect(popup_area);
     const inner = buf.drawBlock(popup_area, app.border_type, title, title_style, pal.popup_bg);
     try buf.drawParagraph(arena, inner, text.items, .default, .center, true, 0);
@@ -450,6 +452,7 @@ pub fn drawCommandPalette(arena: std.mem.Allocator, buf: *buffer.Buffer, area: R
 
     const content_rows: u16 = @intCast(@max(cmds.items.len, 1) + 1);
     const rect = layout.popupRectFit(70, content_rows, area);
+    if (!app.no_color) buf.dimOutside(rect);
     buf.clearRect(rect);
     const inner = buf.drawBlock(rect, app.border_type, " Command palette ", pal.popup_title, pal.popup_bg);
     if (inner.width == 0 or inner.height == 0) return;

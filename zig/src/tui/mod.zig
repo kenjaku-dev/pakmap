@@ -5,6 +5,7 @@ const std = @import("std");
 const Io = std.Io;
 const cli_spec = @import("../cli/spec.zig");
 const config = @import("../config.zig");
+const logging = @import("../logging.zig");
 const clean_mod = @import("../install/clean.zig");
 
 pub const style = @import("style.zig");
@@ -29,6 +30,18 @@ pub fn runWithConfig(
     cfg: config.Config,
     environ_map: *const std.process.Environ.Map,
 ) !void {
+    // Silence stderr logging while the alternate screen owns the TTY (route to debug.log_file if set)
+    var log_sink = logging.initTuiLogging(
+        allocator,
+        cfg.debug.log_level,
+        cfg.debug.log_file,
+        opts.verbose,
+        environ_map.get("PAKMAP_LOG") orelse environ_map.get("RUST_LOG"),
+    );
+    defer if (log_sink) |*s| s.deinit(allocator);
+    logging.setTuiActive(true, if (log_sink) |s| s.fd else null);
+    defer logging.setTuiActive(false, null);
+
     // Launch maintenance runs before alternate screen (user-owned dirs, never fatal)
     const maint_note = clean_mod.launchMaintenance(allocator, io, cfg, environ_map);
     defer if (maint_note) |n| allocator.free(n);
