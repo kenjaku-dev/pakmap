@@ -125,8 +125,15 @@ pub fn codepointWidth(cp: u21) u8 {
     if (cp == 0) return 0;
     if (cp < 0x20 or (cp >= 0x7f and cp < 0xa0)) return 0;
     if (cp < 0x7f) return 1;
-    // Combining marks / zero-width joiners / variation selectors
+    // Combining marks / zero-width joiners / variation selectors + Arabic tashkeel/diacritics
     if ((cp >= 0x0300 and cp <= 0x036f) or
+        (cp >= 0x0610 and cp <= 0x061a) or
+        (cp >= 0x064b and cp <= 0x065f) or
+        cp == 0x0670 or
+        (cp >= 0x06d6 and cp <= 0x06dc) or
+        (cp >= 0x06df and cp <= 0x06e4) or
+        (cp >= 0x06e7 and cp <= 0x06e8) or
+        (cp >= 0x06ea and cp <= 0x06ed) or
         (cp >= 0x1ab0 and cp <= 0x1aff) or
         (cp >= 0x1dc0 and cp <= 0x1dff) or
         (cp >= 0x200b and cp <= 0x200f) or

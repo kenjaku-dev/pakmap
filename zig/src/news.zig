@@ -35,6 +35,7 @@ pub const NewsItem = struct {
 pub fn deinitNews(allocator: std.mem.Allocator, list: *std.ArrayList(NewsItem)) void {
     for (list.items) |*item| item.deinit(allocator);
     list.deinit(allocator);
+    list.* = .empty;
 }
 
 /// Minimal RSS parser: extracts up to 30 `<item>` blocks, sanitizes titles,

@@ -41,7 +41,6 @@ pub fn regions(
     results_min: u16,
     show_filter: bool,
 ) Regions {
-    _ = results_min;
     const total = area.height;
     var y = area.y;
 
@@ -51,8 +50,14 @@ pub fn regions(
     var stat_h: u16 = 1;
     var help_h: u16 = 1;
 
-    // Fit fixed heights within `total` without ever overflowing or overlapping
+    // Fit fixed heights within `total`, respecting `results_min` before starving results
     var fixed: u32 = @as(u32, tabs_h) + srch_h + filt_h + stat_h + help_h;
+    if (fixed + results_min > total and srch_h > 1) {
+        const excess: u32 = (fixed + results_min) - total;
+        const shrink: u16 = @intCast(@min(excess, srch_h - 1));
+        srch_h -= shrink;
+        fixed -= shrink;
+    }
     var res_h: u16 = 0;
     if (fixed <= total) {
         res_h = @intCast(total - fixed);
@@ -165,6 +170,7 @@ pub const RowDensity = enum {
 pub fn resolveRowDensity(setting: []const u8, area: Rect) RowDensity {
     if (std.mem.eql(u8, setting, "compact")) return .compact;
     if (std.mem.eql(u8, setting, "comfortable")) return .comfortable;
+    if (std.mem.eql(u8, setting, "wide")) return .wide;
     if (area.width < 70 or area.height < 20) return .compact;
     if (area.width >= 120) return .wide;
     return .comfortable;
@@ -201,10 +207,12 @@ pub fn fit(allocator: std.mem.Allocator, s: []const u8, w: usize) ![]u8 {
 pub fn tail(allocator: std.mem.Allocator, s: []const u8, w: usize) ![]u8 {
     const ellipsis_w: usize = 3;
     const total_w = buffer.displayWidth(s);
-    if (total_w <= w or w <= ellipsis_w) return try allocator.dupe(u8, s);
+    if (total_w <= w) return try allocator.dupe(u8, s);
+    if (w == 0) return try allocator.dupe(u8, "");
 
-    const target = w - ellipsis_w;
-    var view = std.unicode.Utf8View.init(s) catch return try allocator.dupe(u8, s);
+    const use_ellipsis = w > ellipsis_w;
+    const target = if (use_ellipsis) w - ellipsis_w else w;
+    var view = std.unicode.Utf8View.init(s) catch return try allocator.dupe(u8, s[s.len -| w..]);
 
     // Collect codepoint byte starts & widths
     var starts: std.ArrayList(usize) = .empty;
@@ -232,7 +240,23 @@ pub fn tail(allocator: std.mem.Allocator, s: []const u8, w: usize) ![]u8 {
         start_idx = starts.items[i];
     }
 
-    return try std.fmt.allocPrint(allocator, "...{s}", .{s[start_idx..]});
+    if (use_ellipsis) {
+        return try std.fmt.allocPrint(allocator, "...{s}", .{s[start_idx..]});
+    }
+    return try allocator.dupe(u8, s[start_idx..]);
+}
+
+/// Compute screen-column cursor offset inside a `tail()`-truncated single-line input.
+pub fn tailCursorOffset(input_w: usize, disp_w: usize, cursor_vis: usize, max_w: usize) usize {
+    if (input_w <= max_w) return @min(cursor_vis, disp_w);
+    if (max_w <= 3) {
+        const hidden = input_w -| disp_w;
+        return @min(cursor_vis -| hidden, disp_w);
+    }
+    const tail_w = disp_w -| 3;
+    const hidden = input_w -| tail_w;
+    if (cursor_vis <= hidden) return @min(@as(usize, 3), disp_w);
+    return @min(3 + (cursor_vis - hidden), disp_w);
 }
 
 fn inBounds(r: Rect, area: Rect) bool {
@@ -272,6 +296,7 @@ test "layout stress matrix, preview split, content popups, row density, and fit/
     try std.testing.expectEqual(RowDensity.comfortable, resolveRowDensity("auto", .{ .width = 80, .height = 24 }));
     try std.testing.expectEqual(RowDensity.wide, resolveRowDensity("auto", .{ .width = 120, .height = 30 }));
     try std.testing.expectEqual(RowDensity.compact, resolveRowDensity("compact", .{ .width = 200, .height = 60 }));
+    try std.testing.expectEqual(RowDensity.wide, resolveRowDensity("wide", .{ .width = 60, .height = 14 }));
 
     // Preview split threshold
     const sp_below = splitPreview(.{ .width = 119, .height = 20 }, true);
@@ -280,7 +305,7 @@ test "layout stress matrix, preview split, content popups, row density, and fit/
     try std.testing.expect(sp_at.preview != null);
     try std.testing.expectEqual(@as(u16, 120), sp_at.list.width + sp_at.preview.?.width);
 
-    // fit & tail
+    // fit & tail (including w <= 3 edge cases & cursor math)
     const f1 = try fit(gpa, "abcde", 4);
     defer gpa.free(f1);
     try std.testing.expectEqualStrings("abcd", f1);
@@ -292,4 +317,11 @@ test "layout stress matrix, preview split, content popups, row density, and fit/
     const t2 = try tail(gpa, "chaotic-aur", 8);
     defer gpa.free(t2);
     try std.testing.expectEqualStrings("...c-aur", t2);
+
+    const t3 = try tail(gpa, "abcdef", 2);
+    defer gpa.free(t3);
+    try std.testing.expectEqualStrings("ef", t3);
+
+    try std.testing.expectEqual(@as(usize, 5), tailCursorOffset(10, 5, 10, 5));
+    try std.testing.expectEqual(@as(usize, 3), tailCursorOffset(10, 5, 2, 5));
 }

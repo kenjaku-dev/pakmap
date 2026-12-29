@@ -88,13 +88,49 @@ pub const TextInput = struct {
         self.cursor_byte = self.buf.items.len;
     }
 
+    pub fn moveWordLeft(self: *TextInput) void {
+        var p = self.cursor_byte;
+        while (p > 0 and self.buf.items[p - 1] == ' ') p -= 1;
+        while (p > 0 and self.buf.items[p - 1] != ' ') p = prevCharBoundary(self.buf.items, p);
+        self.cursor_byte = p;
+    }
+
+    pub fn moveWordRight(self: *TextInput) void {
+        var p = self.cursor_byte;
+        const len = self.buf.items.len;
+        while (p < len and self.buf.items[p] != ' ') p = nextCharBoundary(self.buf.items, p);
+        while (p < len and self.buf.items[p] == ' ') p += 1;
+        self.cursor_byte = p;
+    }
+
+    pub fn deleteWordBackward(self: *TextInput) bool {
+        if (self.cursor_byte == 0) return false;
+        var p = self.cursor_byte;
+        while (p > 0 and self.buf.items[p - 1] == ' ') p -= 1;
+        while (p > 0 and self.buf.items[p - 1] != ' ') p = prevCharBoundary(self.buf.items, p);
+        const count = self.cursor_byte - p;
+        std.mem.copyForwards(u8, self.buf.items[p .. self.buf.items.len - count], self.buf.items[self.cursor_byte..]);
+        self.buf.items.len -= count;
+        self.cursor_byte = p;
+        return true;
+    }
+
     /// Handle a key event; returns `true` if the buffer content changed.
     pub fn handleKey(self: *TextInput, allocator: std.mem.Allocator, ev: keys.KeyEvent) bool {
         if (ev.modifiers.ctrl) {
             switch (ev.code) {
+                .left => {
+                    self.moveWordLeft();
+                    return false;
+                },
+                .right => {
+                    self.moveWordRight();
+                    return false;
+                },
                 .char => |c| switch (c) {
                     'a', 'A' => self.moveHome(),
                     'e', 'E' => self.moveEnd(),
+                    'd', 'D' => return self.deleteForward(),
                     'u', 'U' => {
                         if (self.cursor_byte == 0) return false;
                         const rem = self.buf.items.len - self.cursor_byte;
@@ -108,24 +144,27 @@ pub const TextInput = struct {
                         self.buf.items.len = self.cursor_byte;
                         return true;
                     },
-                    'w', 'W' => {
-                        if (self.cursor_byte == 0) return false;
-                        var p = self.cursor_byte;
-                        while (p > 0 and self.buf.items[p - 1] == ' ') p -= 1;
-                        while (p > 0 and self.buf.items[p - 1] != ' ') p = prevCharBoundary(self.buf.items, p);
-                        const count = self.cursor_byte - p;
-                        std.mem.copyForwards(u8, self.buf.items[p .. self.buf.items.len - count], self.buf.items[self.cursor_byte..]);
-                        self.buf.items.len -= count;
-                        self.cursor_byte = p;
-                        return true;
-                    },
+                    'w', 'W' => return self.deleteWordBackward(),
                     else => {},
                 },
                 else => {},
             }
             return false;
         }
-        if (ev.modifiers.alt) return false;
+        if (ev.modifiers.alt) {
+            switch (ev.code) {
+                .backspace => return self.deleteWordBackward(),
+                .left => {
+                    self.moveWordLeft();
+                    return false;
+                },
+                .right => {
+                    self.moveWordRight();
+                    return false;
+                },
+                else => return false,
+            }
+        }
 
         switch (ev.code) {
             .char => |cp| {
@@ -189,4 +228,13 @@ test "TextInput UTF-8 editing, cursor movement, and Ctrl-U/W" {
     try std.testing.expectEqual(@as(usize, 8), inp.visualCursor());
     try std.testing.expect(inp.backspace());
     try std.testing.expectEqualStrings("firefx", inp.value());
+
+    // Ctrl+Left / Ctrl+Right / Ctrl+D / Alt+Backspace
+    try inp.setValue(gpa, "arch linux pkg");
+    _ = inp.handleKey(gpa, .{ .code = .left, .modifiers = .{ .ctrl = true } });
+    try std.testing.expectEqual(@as(usize, 11), inp.visualCursor());
+    try std.testing.expect(inp.handleKey(gpa, .{ .code = .{ .char = 'd' }, .modifiers = .{ .ctrl = true } }));
+    try std.testing.expectEqualStrings("arch linux kg", inp.value());
+    try std.testing.expect(inp.handleKey(gpa, .{ .code = .backspace, .modifiers = .{ .alt = true } }));
+    try std.testing.expectEqualStrings("arch kg", inp.value());
 }

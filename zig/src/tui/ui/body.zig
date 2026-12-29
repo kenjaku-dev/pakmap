@@ -37,8 +37,7 @@ pub fn drawSearch(arena: std.mem.Allocator, buf: *buffer.Buffer, app: *const App
     try buf.drawParagraph(arena, inner, &lines, pal.text, .left, false, 0);
 
     if (app.focus == .search) {
-        const hidden = input_w -| disp_w;
-        const vis = @min(app.input.visualCursor() -| hidden, disp_w);
+        const vis = layout.tailCursorOffset(input_w, disp_w, app.input.visualCursor(), width);
         const x = area.x + 1 + @min(@as(u16, @intCast(vis)), area.width -| 3);
         const y = area.y + 1;
         buf.setCursor(x, y);
@@ -121,7 +120,7 @@ fn wideMeta(arena: std.mem.Allocator, pkg: model.Package) ![]u8 {
     return out.items;
 }
 
-pub fn drawResults(arena: std.mem.Allocator, buf: *buffer.Buffer, app: *const App, area: Rect) !void {
+pub fn drawResults(arena: std.mem.Allocator, buf: *buffer.Buffer, app: *App, area: Rect) !void {
     const pal = app.palette();
     const density = layout.resolveRowDensity(app.config.tui.row_density, buf.area);
     const view = try app.viewIndices(arena);
@@ -266,10 +265,12 @@ pub fn drawResults(arena: std.mem.Allocator, buf: *buffer.Buffer, app: *const Ap
         try buf.drawParagraph(arena, .{ .x = inner.x, .y = inner.y, .width = inner.width, .height = 1 }, &hdr_lines, .default, .left, false, 0);
         const rows_area: Rect = .{ .x = inner.x, .y = inner.y + 1, .width = inner.width, .height = inner.height -| 1 };
         buf.drawList(rows_area, items, &state, .default, pal.highlight, marker);
+        app.list_state.offset = state.offset;
         return;
     }
 
     buf.drawList(inner, items, &state, .default, pal.highlight, marker);
+    app.list_state.offset = state.offset;
 }
 
 fn drawPreview(arena: std.mem.Allocator, buf: *buffer.Buffer, pkg: model.Package, area: Rect, app: *const App) !void {

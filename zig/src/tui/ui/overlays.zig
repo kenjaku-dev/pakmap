@@ -246,7 +246,8 @@ pub fn drawHelpPopup(arena: std.mem.Allocator, buf: *buffer.Buffer, area: Rect, 
 }
 
 pub fn drawMessagePopup(arena: std.mem.Allocator, buf: *buffer.Buffer, msg: []const u8, area: Rect, app: *const App) !void {
-    const border = app.palette().messageBorder(std.mem.startsWith(u8, msg, "✓"));
+    const is_ok = std.mem.startsWith(u8, msg, "✓") or std.mem.startsWith(u8, msg, "+ ");
+    const border = app.palette().messageBorder(is_ok);
     try drawScrollable(arena, buf, app, area, " Message ", border);
 }
 
@@ -340,11 +341,11 @@ pub fn drawConfirmRemovePopup(arena: std.mem.Allocator, buf: *buffer.Buffer, pkg
     })};
     const flag = app.config.removeFlagArg();
     const line1 = if (std.mem.eql(u8, pkg.repo, "flatpak"))
-        (if (app.config.flatpakNoconfirm(null))
+        (if (app.config.flatpakNoconfirm(app.environ_map))
             try std.fmt.allocPrint(arena, "Will run: flatpak uninstall {s} -y", .{pkg.name})
         else
             try std.fmt.allocPrint(arena, "Will run: flatpak uninstall {s} [confirm in terminal]", .{pkg.name}))
-    else if (app.config.removeNoconfirm(null))
+    else if (app.config.removeNoconfirm(app.environ_map))
         try std.fmt.allocPrint(arena, "Will run: sudo pacman {s} {s} --noconfirm", .{ flag, pkg.name })
     else
         try std.fmt.allocPrint(arena, "Will run: sudo pacman {s} {s} [needs password]", .{ flag, pkg.name });
@@ -358,7 +359,7 @@ pub fn drawConfirmRemovePopup(arena: std.mem.Allocator, buf: *buffer.Buffer, pkg
 pub fn drawConfirmRefreshPopup(arena: std.mem.Allocator, buf: *buffer.Buffer, area: Rect, app: *const App) !void {
     const pal = app.palette();
     const body = [_]Line{try makeLine(arena, &.{.{ .content = "Refresh package databases?" }})};
-    const line = if (app.config.refreshNoconfirm(null))
+    const line = if (app.config.refreshNoconfirm(app.environ_map))
         "Will run: sudo pacman -Sy --noconfirm"
     else
         "Will run: sudo pacman -Sy [needs password]";
@@ -378,9 +379,15 @@ pub fn drawConfirmUpgradePopup(arena: std.mem.Allocator, buf: *buffer.Buffer, ar
                 .style = pal.out_of_date,
             }}));
         }
+    } else if (app.news_checking) {
+        try body.append(arena, .{ .spans = &.{} });
+        try body.append(arena, try makeLine(arena, &.{.{
+            .content = "Checking Arch news...",
+            .style = pal.text_dim,
+        }}));
     }
-    const pac_nc = app.config.upgradeNoconfirm(null);
-    const fp_nc = app.config.flatpakNoconfirm(null);
+    const pac_nc = app.config.upgradeNoconfirm(app.environ_map);
+    const fp_nc = app.config.flatpakNoconfirm(app.environ_map);
     const line = try std.fmt.allocPrint(
         arena,
         "Will run: sudo pacman -Syu{s} + flatpak update{s}{s}",
@@ -422,12 +429,13 @@ pub fn drawConfirmCleanPopup(
             .{ .content = try std.fmt.allocPrint(arena, "{d} AUR clone dirs ({s}), {d}+ days old{s}", .{ clones.dirs, csize, clones.days, q }), .style = pal.installed },
         }));
     }
+    const keep = @max(app.config.behavior.clean_keep, 1);
     const line = if (flatpak)
-        "Will run: paccache -r + flatpak --unused"
-    else if (app.config.cleanNoconfirm(null))
-        "Will run: sudo paccache -r -kN --noconfirm"
+        try std.fmt.allocPrint(arena, "Will run: paccache -r -k{d} + flatpak --unused", .{keep})
+    else if (app.config.cleanNoconfirm(app.environ_map))
+        try std.fmt.allocPrint(arena, "Will run: sudo paccache -r -k{d} --noconfirm", .{keep})
     else
-        "Will run: sudo paccache -r -kN [needs password]";
+        try std.fmt.allocPrint(arena, "Will run: sudo paccache -r -k{d} [needs password]", .{keep});
     const run = [_]Line{try makeLine(arena, &.{.{ .content = line, .style = pal.text_dim }})};
     try drawConfirmDialog(arena, buf, app, area, " Confirm clean ", pal.popup_title, body.items, &run, clones.dirs > 0);
 }
@@ -440,26 +448,48 @@ pub fn drawCommandPalette(arena: std.mem.Allocator, buf: *buffer.Buffer, area: R
     const pal = app.palette();
     const cmds = try keys.paletteCommands(arena, pal_state.query.items);
 
-    var lines: std.ArrayList(Line) = .empty;
-    try lines.append(arena, try makeLine(arena, &.{
-        .{ .content = "> ", .style = pal.text_dim },
-        .{ .content = pal_state.query.items, .style = pal.text },
-    }));
-    for (cmds.items, 0..) |cmd, i| {
-        const mark = if (i == pal_state.selected) chrome.glyph(app, .selected) else "  ";
-        try lines.append(arena, try makeLine(arena, &.{
-            .{ .content = mark, .style = pal.text_dim },
-            .{ .content = try layout.fit(arena, cmd.label, 32), .style = pal.text },
-            .{ .content = cmd.keys, .style = pal.text_dim },
-        }));
-    }
-    if (cmds.items.len == 0) {
-        try lines.append(arena, try makeLine(arena, &.{.{ .content = "No command matches — Esc closes" }}));
-    }
-    const rect = layout.popupRectFit(70, @intCast(lines.items.len + 1), area);
+    const content_rows: u16 = @intCast(@max(cmds.items.len, 1) + 1);
+    const rect = layout.popupRectFit(70, content_rows, area);
     buf.clearRect(rect);
     const inner = buf.drawBlock(rect, app.border_type, " Command palette ", pal.popup_title, pal.popup_bg);
-    const view_h = inner.height -| 1;
-    const offset: u16 = @intCast(pal_state.selected -| @as(usize, view_h -| 1));
-    try buf.drawParagraph(arena, inner, lines.items, pal.text, .left, true, offset);
+    if (inner.width == 0 or inner.height == 0) return;
+
+    // Pinned query prompt line on top (never scrolled off-screen)
+    const prompt_prefix = "> ";
+    const avail_q: usize = @intCast(inner.width -| 3);
+    const q_val = pal_state.query.items;
+    const q_disp = try layout.tail(arena, q_val, avail_q);
+    const prompt_lines = [_]Line{try makeLine(arena, &.{
+        .{ .content = prompt_prefix, .style = pal.text_dim },
+        .{ .content = q_disp, .style = pal.text },
+    })};
+    const prompt_rect: Rect = .{ .x = inner.x, .y = inner.y, .width = inner.width, .height = 1 };
+    try buf.drawParagraph(arena, prompt_rect, &prompt_lines, pal.text, .left, false, 0);
+
+    const cur_vis = layout.tailCursorOffset(buffer.displayWidth(q_val), buffer.displayWidth(q_disp), buffer.displayWidth(q_val), avail_q);
+    const cur_x = @min(inner.x + 2 + @as(u16, @intCast(cur_vis)), inner.right() -| 1);
+    buf.setCursor(cur_x, inner.y);
+
+    if (inner.height <= 1) return;
+    const list_rect: Rect = .{ .x = inner.x, .y = inner.y + 1, .width = inner.width, .height = inner.height - 1 };
+
+    if (cmds.items.len == 0) {
+        const empty_lines = [_]Line{try makeLine(arena, &.{.{ .content = "No command matches — Esc closes", .style = pal.text_dim }})};
+        try buf.drawParagraph(arena, list_rect, &empty_lines, pal.text_dim, .left, true, 0);
+        return;
+    }
+
+    const label_w: usize = @min(@as(usize, 32), @as(usize, list_rect.width) -| 12);
+    const items = try arena.alloc([]const Line, cmds.items.len);
+    for (cmds.items, 0..) |cmd, i| {
+        const ls = try arena.alloc(Line, 1);
+        ls[0] = try makeLine(arena, &.{
+            .{ .content = try layout.fit(arena, cmd.label, label_w), .style = pal.text },
+            .{ .content = " ", .style = pal.text_dim },
+            .{ .content = cmd.keys, .style = pal.text_dim },
+        });
+        items[i] = ls;
+    }
+    var state: buffer.ListState = .{ .selected_idx = @min(pal_state.selected, cmds.items.len - 1) };
+    buf.drawList(list_rect, items, &state, pal.popup_bg, pal.highlight, chrome.glyph(app, .selected));
 }

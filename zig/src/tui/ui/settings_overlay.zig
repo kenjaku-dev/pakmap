@@ -209,16 +209,25 @@ fn drawDetail(
 ) !void {
     var l1: std.ArrayList(Span) = .empty;
     var l2: std.ArrayList(Span) = .empty;
-    var cursor_info: ?struct { prefix: usize, vis: usize, buf_w: usize } = null;
+    var cursor_info: ?struct { prefix: usize, vis: usize, buf_w: usize, disp_w: usize, avail: usize } = null;
 
     if (s.editor) |*ed| {
         const idx = @min(ed.row, s.rows.items.len -| 1);
         const row = &s.rows.items[idx];
         const prefix = try std.fmt.allocPrint(arena, "{s}> ", .{row.meta.key});
+        const pw = buffer.displayWidth(prefix);
+        const avail: usize = @as(usize, area.width) -| (pw + 1);
         const text = ed.buf.value();
+        const disp = try layout.tail(arena, text, avail);
         try l1.append(arena, .{ .content = prefix, .style = pal.text_dim });
-        try l1.append(arena, .{ .content = text, .style = pal.text });
-        cursor_info = .{ .prefix = buffer.displayWidth(prefix), .vis = ed.buf.visualCursor(), .buf_w = buffer.displayWidth(text) };
+        try l1.append(arena, .{ .content = disp, .style = pal.text });
+        cursor_info = .{
+            .prefix = pw,
+            .vis = ed.buf.visualCursor(),
+            .buf_w = buffer.displayWidth(text),
+            .disp_w = buffer.displayWidth(disp),
+            .avail = avail,
+        };
         if (row.err) |e| {
             try l2.append(arena, .{ .content = try std.fmt.allocPrint(arena, "{s} {s}", .{ warn, e }), .style = pal.border_error });
         } else {
@@ -226,10 +235,19 @@ fn drawDetail(
         }
     } else if (s.filter_focus) {
         const prefix = "filter> ";
+        const pw = buffer.displayWidth(prefix);
+        const avail: usize = @as(usize, area.width) -| (pw + 1);
         const text = s.filter.value();
+        const disp = try layout.tail(arena, text, avail);
         try l1.append(arena, .{ .content = prefix, .style = pal.text_dim });
-        try l1.append(arena, .{ .content = text, .style = pal.text });
-        cursor_info = .{ .prefix = buffer.displayWidth(prefix), .vis = s.filter.visualCursor(), .buf_w = buffer.displayWidth(text) };
+        try l1.append(arena, .{ .content = disp, .style = pal.text });
+        cursor_info = .{
+            .prefix = pw,
+            .vis = s.filter.visualCursor(),
+            .buf_w = buffer.displayWidth(text),
+            .disp_w = buffer.displayWidth(disp),
+            .avail = avail,
+        };
         try l2.append(arena, .{
             .content = try std.fmt.allocPrint(arena, "{d}/{d} keys — Enter leaves the filter, Esc clears it", .{ visible_ids.len, s.rows.items.len }),
             .style = pal.text_dim,
@@ -269,9 +287,8 @@ fn drawDetail(
     try buf.drawParagraph(arena, area, &lines, .default, .left, false, 0);
 
     if (cursor_info) |ci| {
-        const avail: usize = @as(usize, area.width) -| (ci.prefix + 1);
-        const vis = @min(if (ci.buf_w > avail) ci.vis -| (ci.buf_w -| avail) else ci.vis, avail);
-        const x = area.x + @as(u16, @intCast(ci.prefix)) + @min(@as(u16, @intCast(vis)), @as(u16, @intCast(avail)));
+        const vis = layout.tailCursorOffset(ci.buf_w, ci.disp_w, ci.vis, ci.avail);
+        const x = @min(area.x +| @as(u16, @intCast(ci.prefix)) +| @as(u16, @intCast(vis)), area.right() -| 1);
         buf.setCursor(x, area.y);
     }
 }

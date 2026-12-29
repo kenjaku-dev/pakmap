@@ -417,7 +417,25 @@ fn referenceRgb(c: Color) [3]u8 {
         .dark_gray => .{ 85, 85, 85 },
         .white => .{ 255, 255, 255 },
         .rgb => |v| v,
-        else => .{ 0, 0, 0 },
+        .indexed => |idx| blk: {
+            if (idx < 16) {
+                const ansi16 = [16][3]u8{
+                    .{ 0, 0, 0 },       .{ 205, 0, 0 },   .{ 0, 205, 0 },   .{ 205, 205, 0 },
+                    .{ 0, 0, 238 },     .{ 205, 0, 205 }, .{ 0, 205, 205 }, .{ 229, 229, 229 },
+                    .{ 127, 127, 127 }, .{ 255, 0, 0 },   .{ 0, 255, 0 },   .{ 255, 255, 0 },
+                    .{ 92, 92, 255 },   .{ 255, 0, 255 }, .{ 0, 255, 255 }, .{ 255, 255, 255 },
+                };
+                break :blk ansi16[idx];
+            } else if (idx < 232) {
+                const cube = idx - 16;
+                const steps = [6]u8{ 0, 95, 135, 175, 215, 255 };
+                break :blk .{ steps[cube / 36], steps[(cube / 6) % 6], steps[cube % 6] };
+            } else {
+                const g: u8 = @intCast(8 + (@as(u16, idx - 232) * 10));
+                break :blk .{ g, g, g };
+            }
+        },
+        .reset => .{ 0, 0, 0 },
     };
 }
 

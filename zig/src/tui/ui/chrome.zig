@@ -37,8 +37,18 @@ pub fn asciiIcons(icons: []const u8, no_color: bool, term_env: []const u8, lc_al
 }
 
 pub fn useAscii(app: *const App) bool {
-    const term_env = if (std.c.getenv("TERM")) |p| std.mem.span(p) else "";
-    const lc_all = if (std.c.getenv("LC_ALL")) |p| std.mem.span(p) else "";
+    const term_env = if (app.environ_map) |env|
+        (env.get("TERM") orelse "")
+    else if (std.c.getenv("TERM")) |p|
+        std.mem.span(p)
+    else
+        "";
+    const lc_all = if (app.environ_map) |env|
+        (env.get("LC_ALL") orelse "")
+    else if (std.c.getenv("LC_ALL")) |p|
+        std.mem.span(p)
+    else
+        "";
     return asciiIcons(app.config.tui.icons, app.no_color, term_env, lc_all);
 }
 
@@ -157,10 +167,10 @@ pub fn drawFilterLine(arena: std.mem.Allocator, buf: *buffer.Buffer, app: *const
     const prefix_w = buffer.displayWidth(prefix);
     const avail: usize = @intCast(area.width -| (@as(u16, @intCast(prefix_w)) + 1));
     const val = inp.value();
+    const input_w = buffer.displayWidth(val);
     const display = try layout.tail(arena, val, avail);
     const disp_w = buffer.displayWidth(display);
-    const hidden = buffer.displayWidth(val) -| disp_w;
-    const vis = @min(inp.visualCursor() -| hidden, disp_w);
+    const vis = layout.tailCursorOffset(input_w, disp_w, inp.visualCursor(), avail);
 
     const spans = [_]Span{
         .{ .content = prefix, .style = pal.text_dim },

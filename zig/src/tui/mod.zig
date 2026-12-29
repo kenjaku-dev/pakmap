@@ -19,6 +19,7 @@ pub const ops = @import("ops.zig");
 pub const ui = @import("ui/mod.zig");
 pub const app = @import("app.zig");
 pub const golden_test = @import("golden_test.zig");
+pub const stress_test = @import("stress_test.zig");
 
 pub fn runWithConfig(
     allocator: std.mem.Allocator,
@@ -32,11 +33,11 @@ pub fn runWithConfig(
     const maint_note = clean_mod.launchMaintenance(allocator, io, cfg, environ_map);
     defer if (maint_note) |n| allocator.free(n);
 
-    var terminal = try term.Terminal.init(allocator, cfg.tui.mouse);
-    defer terminal.deinit();
-
     var state = try app.App.initWithConfig(allocator, io, initial_query, opts, cfg, environ_map);
     defer state.deinit();
+
+    var terminal = try term.Terminal.init(allocator, cfg.tui.mouse);
+    defer terminal.deinit();
 
     if (maint_note) |note| {
         const joined = std.fmt.allocPrint(allocator, "{s} — {s}", .{ state.status.items, note }) catch null;
@@ -58,6 +59,9 @@ test {
     _ = lens;
     _ = term;
     _ = settings;
+    _ = ops;
+    _ = app;
     _ = ui.layout;
     _ = golden_test;
+    _ = stress_test;
 }

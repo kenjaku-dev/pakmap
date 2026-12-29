@@ -193,6 +193,7 @@ pub const Package = struct {
 pub fn deinitPackages(allocator: std.mem.Allocator, pkgs: *std.ArrayList(Package)) void {
     for (pkgs.items) |*p| p.deinit(allocator);
     pkgs.deinit(allocator);
+    pkgs.* = .empty;
 }
 
 fn dupeOptStr(allocator: std.mem.Allocator, opt: ?[]const u8) !?[]u8 {

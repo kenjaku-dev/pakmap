@@ -69,7 +69,7 @@ pub const CommitOutcome = union(enum) {
     }
 };
 
-fn cloneConfig(allocator: std.mem.Allocator, src: config.Config) !config.Config {
+pub fn cloneConfig(allocator: std.mem.Allocator, src: config.Config) !config.Config {
     var out = try config.Config.initDefault(allocator);
     errdefer out.deinit(allocator);
     for (catalog.catalog) |meta| {
@@ -77,7 +77,7 @@ fn cloneConfig(allocator: std.mem.Allocator, src: config.Config) !config.Config 
         defer allocator.free(val);
         // Copy optional pairs directly if empty
         if (val.len == 0 and meta.kind == .pair_u16) continue;
-        settings.fieldSet(allocator, meta.field, &out, val) catch {};
+        try settings.fieldSet(allocator, meta.field, &out, val);
     }
     out.behavior.bottom_up = src.behavior.bottom_up;
     return out;
@@ -421,11 +421,25 @@ pub const SettingsModal = struct {
                     if (std.mem.eql(u8, catalog.sectionOf(r.meta.key), "theme")) {
                         theme_written += 1;
                     }
-                    const new_stored = allocator.dupe(u8, val) catch val;
-                    if (new_stored.ptr != val.ptr) {
-                        allocator.free(r.stored);
-                        r.stored = new_stored;
-                    }
+                    const new_stored = allocator.dupe(u8, val) catch {
+                        for (warnings.items) |w| allocator.free(w);
+                        warnings.deinit(allocator);
+                        return .{ .failed = .{
+                            .written = written,
+                            .err = .{ .kind = .io, .msg = "out of memory updating stored value", .owned = false },
+                        } };
+                    };
+                    const new_origin_path = allocator.dupe(u8, up) catch {
+                        allocator.free(new_stored);
+                        for (warnings.items) |w| allocator.free(w);
+                        warnings.deinit(allocator);
+                        return .{ .failed = .{
+                            .written = written,
+                            .err = .{ .kind = .io, .msg = "out of memory updating setting origin", .owned = false },
+                        } };
+                    };
+                    allocator.free(r.stored);
+                    r.stored = new_stored;
                     if (r.draft) |d| {
                         allocator.free(d);
                         r.draft = null;
@@ -435,7 +449,7 @@ pub const SettingsModal = struct {
                         r.err = null;
                     }
                     r.origin.deinit(allocator);
-                    r.origin = .{ .user_file = allocator.dupe(u8, up) catch "" };
+                    r.origin = .{ .user_file = new_origin_path };
                     written += 1;
                 },
                 .err => |e| {

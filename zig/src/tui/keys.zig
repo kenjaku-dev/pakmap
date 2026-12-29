@@ -119,7 +119,10 @@ pub const Press = union(enum) {
 
     pub fn matches(self: Press, ev: KeyEvent) bool {
         return switch (self) {
-            .key => |code| ev.code.eql(code),
+            .key => |code| switch (code) {
+                .char => ev.code.eql(code) and !ev.modifiers.ctrl and !ev.modifiers.alt,
+                else => ev.code.eql(code),
+            },
             .ctrl => |code| ev.code.eql(code) and ev.modifiers.ctrl,
             .any => true,
             .char_no_mods => (ev.code == .char) and !ev.modifiers.ctrl and !ev.modifiers.alt,
@@ -313,8 +316,8 @@ pub const bindings = [_]Binding{
     .{ .layer = .popup, .keys = &.{pk(.esc)}, .guard = .popup_palette, .action = .close_popup_dismiss },
     .{ .layer = .popup, .keys = &.{pk(.enter)}, .guard = .popup_palette, .action = .palette_execute },
     .{ .layer = .popup, .keys = &.{pk(.backspace)}, .guard = .popup_palette, .action = .palette_backspace },
-    .{ .layer = .popup, .keys = &.{ pc('k'), pk(.up) }, .guard = .popup_palette, .action = .palette_move_up },
-    .{ .layer = .popup, .keys = &.{ pc('j'), pk(.down) }, .guard = .popup_palette, .action = .palette_move_down },
+    .{ .layer = .popup, .keys = &.{ pk(.up), pctrl('k') }, .guard = .popup_palette, .action = .palette_move_up },
+    .{ .layer = .popup, .keys = &.{ pk(.down), pctrl('j') }, .guard = .popup_palette, .action = .palette_move_down },
     .{ .layer = .popup, .keys = &.{.char_no_mods}, .guard = .popup_palette, .action = .palette_type },
     .{ .layer = .popup, .keys = &.{pk(.enter)}, .guard = .popup_history, .action = .history_run },
     .{ .layer = .popup, .keys = &.{pc('d')}, .guard = .popup_history, .action = .history_delete },
@@ -466,14 +469,23 @@ const footer_tokens = [_]Slot{
     .{ .mode = .installed, .focus = .list, .action = .yank_name, .token = "y:yank" },
     .{ .mode = .updates, .focus = .list, .action = .yank_name, .token = "y:yank" },
     .{ .mode = .search, .focus = .list, .action = .list_top, .token = "g/G:top/bot" },
-    .{ .mode = .search, .focus = .list, .action = .list_page_down, .token = "PageUp/PageDown:page Home/End:edges" },
-    .{ .mode = .search, .focus = .list, .action = .open_op_log, .token = "L:log H:history Ctrl+P:commands" },
+    .{ .mode = .search, .focus = .list, .action = .list_page_down, .token = "PageUp/PageDown:page" },
+    .{ .mode = .search, .focus = .list, .action = .list_home, .token = "Home/End:edges" },
+    .{ .mode = .search, .focus = .list, .action = .open_op_log, .token = "L:log" },
+    .{ .mode = .search, .focus = .list, .action = .open_history, .token = "H:history" },
+    .{ .mode = .search, .focus = .list, .action = .palette_open, .token = "Ctrl+P:commands" },
     .{ .mode = .installed, .focus = .list, .action = .list_top, .token = "g/G:top/bot" },
-    .{ .mode = .installed, .focus = .list, .action = .list_page_down, .token = "PageUp/PageDown:page Home/End:edges" },
-    .{ .mode = .installed, .focus = .list, .action = .open_op_log, .token = "L:log H:history Ctrl+P:commands" },
+    .{ .mode = .installed, .focus = .list, .action = .list_page_down, .token = "PageUp/PageDown:page" },
+    .{ .mode = .installed, .focus = .list, .action = .list_home, .token = "Home/End:edges" },
+    .{ .mode = .installed, .focus = .list, .action = .open_op_log, .token = "L:log" },
+    .{ .mode = .installed, .focus = .list, .action = .open_history, .token = "H:history" },
+    .{ .mode = .installed, .focus = .list, .action = .palette_open, .token = "Ctrl+P:commands" },
     .{ .mode = .updates, .focus = .list, .action = .list_top, .token = "g/G:top/bot" },
-    .{ .mode = .updates, .focus = .list, .action = .list_page_down, .token = "PageUp/PageDown:page Home/End:edges" },
-    .{ .mode = .updates, .focus = .list, .action = .open_op_log, .token = "L:log H:history Ctrl+P:commands" },
+    .{ .mode = .updates, .focus = .list, .action = .list_page_down, .token = "PageUp/PageDown:page" },
+    .{ .mode = .updates, .focus = .list, .action = .list_home, .token = "Home/End:edges" },
+    .{ .mode = .updates, .focus = .list, .action = .open_op_log, .token = "L:log" },
+    .{ .mode = .updates, .focus = .list, .action = .open_history, .token = "H:history" },
+    .{ .mode = .updates, .focus = .list, .action = .palette_open, .token = "Ctrl+P:commands" },
     .{ .mode = .search, .focus = .list, .action = .cycle_mode_next, .token = "Tab:remover" },
     .{ .mode = .installed, .focus = .list, .action = .cycle_mode_next, .token = "Tab:updates" },
     .{ .mode = .updates, .focus = .list, .action = .cycle_mode_next, .token = "Tab:search" },
@@ -779,4 +791,14 @@ test "keys resolve layers, width-aware footer legend, and palette derivation" {
     defer freePaletteCommands(gpa, &pal);
     try std.testing.expect(pal.items.len >= 1);
     try std.testing.expectEqual(Action.open_settings, pal.items[0].action);
+
+    // Phase 3: typing 'j'/'k' in command palette types into query instead of moving selection;
+    // Ctrl+J/Ctrl+K and Up/Down still navigate; Ctrl+Q must not match plain 'q'.
+    const pctx = Ctx.popupCtx(.palette);
+    try std.testing.expectEqual(Action.palette_type, resolve(.popup, pctx, .{ .code = .{ .char = 'j' } }).?);
+    try std.testing.expectEqual(Action.palette_type, resolve(.popup, pctx, .{ .code = .{ .char = 'k' } }).?);
+    try std.testing.expectEqual(Action.palette_move_down, resolve(.popup, pctx, .{ .code = .{ .char = 'j' }, .modifiers = .{ .ctrl = true } }).?);
+    try std.testing.expectEqual(Action.palette_move_up, resolve(.popup, pctx, .{ .code = .up }).?);
+    try std.testing.expect(resolve(.frame, Ctx.frame(.search, .list, false), .{ .code = .{ .char = 'q' }, .modifiers = .{ .ctrl = true } }) == null);
+    try std.testing.expect(resolve(.modal, Ctx.modalCtx(false, false), .{ .code = .{ .char = 's' }, .modifiers = .{ .alt = true } }) == null);
 }

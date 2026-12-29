@@ -159,35 +159,192 @@ pub const SearchMsg = struct {
     }
 };
 
-/// Thread-safe search inbox shared between worker threads and the TUI poll loop.
+/// Refcounted thread-safe search inbox shared between worker threads and the TUI
+/// poll loop. Keeps itself alive until both `App` and every spawned worker have
+/// released their reference, eliminating use-after-free on `App.deinit()`.
 pub const SearchInbox = struct {
+    allocator: std.mem.Allocator,
+    io: Io,
     mutex: Io.Mutex = .init,
     msgs: std.ArrayList(SearchMsg) = .empty,
     active_id: std.atomic.Value(u64) = .init(0),
+    closed: std.atomic.Value(bool) = .init(false),
+    refs: std.atomic.Value(usize) = .init(1),
+    news_gen: std.atomic.Value(u64) = .init(0),
+    news_done: bool = false,
+    news_done_gen: u64 = 0,
+    news_warn: ?[]u8 = null,
 
-    pub fn push(self: *SearchInbox, allocator: std.mem.Allocator, io: Io, msg: SearchMsg) void {
-        self.mutex.lockUncancelable(io);
-        defer self.mutex.unlock(io);
-        self.msgs.append(allocator, msg) catch {
+    pub fn create(allocator: std.mem.Allocator, io: Io) !*SearchInbox {
+        const self = try allocator.create(SearchInbox);
+        self.* = .{
+            .allocator = allocator,
+            .io = io,
+        };
+        return self;
+    }
+
+    pub fn acquire(self: *SearchInbox) void {
+        _ = self.refs.fetchAdd(1, .monotonic);
+    }
+
+    pub fn release(self: *SearchInbox) void {
+        if (self.refs.fetchSub(1, .acq_rel) == 1) {
+            const a = self.allocator;
+            for (self.msgs.items) |*m| m.deinit(a);
+            self.msgs.deinit(a);
+            if (self.news_warn) |w| a.free(w);
+            a.destroy(self);
+        }
+    }
+
+    pub fn close(self: *SearchInbox) void {
+        self.active_id.store(std.math.maxInt(u64), .release);
+        self.news_gen.store(std.math.maxInt(u64), .release);
+        self.closed.store(true, .release);
+        self.mutex.lockUncancelable(self.io);
+        for (self.msgs.items) |*m| m.deinit(self.allocator);
+        self.msgs.clearRetainingCapacity();
+        if (self.news_warn) |w| {
+            self.allocator.free(w);
+            self.news_warn = null;
+        }
+        self.news_done = false;
+        self.mutex.unlock(self.io);
+    }
+
+    pub fn setNewsResult(self: *SearchInbox, gen: u64, warn_text: ?[]u8) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (self.closed.load(.acquire) or self.news_gen.load(.acquire) != gen) {
+            if (warn_text) |w| self.allocator.free(w);
+            return;
+        }
+        if (self.news_warn) |old| self.allocator.free(old);
+        self.news_warn = warn_text;
+        self.news_done_gen = gen;
+        self.news_done = true;
+    }
+
+    pub fn takeNewsResult(self: *SearchInbox, gen: u64) ?struct { warn: ?[]u8 } {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (!self.news_done or self.news_done_gen != gen) return null;
+        const w = self.news_warn;
+        self.news_warn = null;
+        self.news_done = false;
+        return .{ .warn = w };
+    }
+
+    pub fn isActive(self: *const SearchInbox, search_id: u64) bool {
+        return !self.closed.load(.acquire) and self.active_id.load(.acquire) == search_id;
+    }
+
+    pub fn waitWorkers(self: *const SearchInbox) void {
+        while (self.refs.load(.acquire) > 1) {
+            std.Thread.yield() catch {};
+        }
+    }
+
+    pub fn push(self: *SearchInbox, msg: SearchMsg) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        if (self.closed.load(.acquire) or self.active_id.load(.acquire) != msg.search_id) {
             var tmp = msg;
-            tmp.deinit(allocator);
+            tmp.deinit(self.allocator);
+            return;
+        }
+        self.msgs.append(self.allocator, msg) catch {
+            var tmp = msg;
+            tmp.deinit(self.allocator);
         };
     }
 
-    pub fn drain(self: *SearchInbox, allocator: std.mem.Allocator, io: Io, out: *std.ArrayList(SearchMsg)) void {
-        self.mutex.lockUncancelable(io);
-        defer self.mutex.unlock(io);
-        out.appendSlice(allocator, self.msgs.items) catch {
-            for (self.msgs.items) |*m| m.deinit(allocator);
+    pub fn drain(self: *SearchInbox, out: *std.ArrayList(SearchMsg)) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        out.appendSlice(self.allocator, self.msgs.items) catch {
+            for (self.msgs.items) |*m| m.deinit(self.allocator);
         };
         self.msgs.clearRetainingCapacity();
     }
+};
 
-    pub fn deinit(self: *SearchInbox, allocator: std.mem.Allocator, io: Io) void {
-        self.mutex.lockUncancelable(io);
-        for (self.msgs.items) |*m| m.deinit(allocator);
-        self.msgs.deinit(allocator);
-        self.mutex.unlock(io);
+/// Bounded 32-entry FIFO result cache matching Rust `App.search_cache`.
+pub const SearchCache = struct {
+    pub const Entry = struct {
+        key: []u8,
+        packages: std.ArrayList(model.Package),
+
+        pub fn deinit(self: *Entry, allocator: std.mem.Allocator) void {
+            allocator.free(self.key);
+            model.deinitPackages(allocator, &self.packages);
+        }
+    };
+
+    pub const max_entries: usize = 32;
+    entries: std.ArrayList(Entry) = .empty,
+
+    pub fn deinit(self: *SearchCache, allocator: std.mem.Allocator) void {
+        self.clear(allocator);
+        self.entries.deinit(allocator);
+    }
+
+    pub fn clear(self: *SearchCache, allocator: std.mem.Allocator) void {
+        for (self.entries.items) |*e| e.deinit(allocator);
+        self.entries.clearRetainingCapacity();
+    }
+
+    pub fn getClone(self: *const SearchCache, allocator: std.mem.Allocator, key: []const u8) ?std.ArrayList(model.Package) {
+        for (self.entries.items) |e| {
+            if (std.mem.eql(u8, e.key, key)) {
+                var out: std.ArrayList(model.Package) = .empty;
+                out.ensureTotalCapacity(allocator, e.packages.items.len) catch return null;
+                for (e.packages.items) |p| {
+                    const dup = p.clone(allocator) catch {
+                        model.deinitPackages(allocator, &out);
+                        return null;
+                    };
+                    out.appendAssumeCapacity(dup);
+                }
+                return out;
+            }
+        }
+        return null;
+    }
+
+    pub fn putClone(self: *SearchCache, allocator: std.mem.Allocator, key: []const u8, pkgs: []const model.Package) void {
+        // Remove existing entry for same key
+        for (self.entries.items, 0..) |*e, idx| {
+            if (std.mem.eql(u8, e.key, key)) {
+                var old = self.entries.orderedRemove(idx);
+                old.deinit(allocator);
+                break;
+            }
+        }
+        const kdup = allocator.dupe(u8, key) catch return;
+        var cloned: std.ArrayList(model.Package) = .empty;
+        cloned.ensureTotalCapacity(allocator, pkgs.len) catch {
+            allocator.free(kdup);
+            return;
+        };
+        for (pkgs) |p| {
+            const dp = p.clone(allocator) catch {
+                allocator.free(kdup);
+                model.deinitPackages(allocator, &cloned);
+                return;
+            };
+            cloned.appendAssumeCapacity(dp);
+        }
+        self.entries.append(allocator, .{ .key = kdup, .packages = cloned }) catch {
+            allocator.free(kdup);
+            model.deinitPackages(allocator, &cloned);
+            return;
+        };
+        while (self.entries.items.len > max_entries) {
+            var ev = self.entries.orderedRemove(0);
+            ev.deinit(allocator);
+        }
     }
 };
 
@@ -239,6 +396,8 @@ pub const App = struct {
     readonly: bool = false,
     orphans_only: bool = false,
     upgrade_warn: ?[]u8 = null,
+    news_checking: bool = false,
+    news_gen: u64 = 0,
 
     limit: usize = 50,
     source: model.Source = .all,
@@ -261,6 +420,7 @@ pub const App = struct {
     staged_packages: std.ArrayList(model.Package) = .empty,
     staged_search_id: ?u64 = null,
     legs: ?StagedLegs = null,
+    search_cache: SearchCache = .{},
 
     selected_remembered: ?[]u8 = null,
     filter_draft: ?input_mod.TextInput = null,
@@ -291,8 +451,8 @@ pub const App = struct {
         const lqu = try allocator.dupe(u8, "");
         errdefer allocator.free(lqu);
 
-        const inbox = try allocator.create(SearchInbox);
-        inbox.* = .{};
+        const inbox = try SearchInbox.create(allocator, io);
+        errdefer inbox.release();
 
         const now = Io.Clock.awake.now(io).nanoseconds;
         return .{
@@ -342,16 +502,8 @@ pub const App = struct {
         app.readonly = opts.readonly or cfg.isReadonly();
         if (opts.config_path) |cp| app.cli_config = try allocator.dupe(u8, cp);
 
-        // Copy config via catalog round-trip
-        var cloned = try config.Config.initDefault(allocator);
-        errdefer cloned.deinit(allocator);
-        for (settings_engine.catalog.catalog) |meta| {
-            const v = try settings_engine.fieldGet(allocator, meta.field, cfg);
-            defer allocator.free(v);
-            if (v.len == 0 and meta.kind == .pair_u16) continue;
-            settings_engine.fieldSet(allocator, meta.field, &cloned, v) catch {};
-        }
-        cloned.behavior.bottom_up = cfg.behavior.bottom_up;
+        // Copy config via shared settings_modal.cloneConfig (propagates errors)
+        const cloned = try settings_modal.cloneConfig(allocator, cfg);
         app.config.deinit(allocator);
         app.config = cloned;
         app.styles = style_mod.ThemeStyles.colored(app.config.theme);
@@ -378,15 +530,15 @@ pub const App = struct {
         if (self.upgrade_warn) |w| a.free(w);
         model.deinitPackages(a, &self.staged_packages);
         if (self.legs) |*l| l.deinit(a);
+        self.search_cache.deinit(a);
         if (self.selected_remembered) |s| a.free(s);
         if (self.filter_draft) |*fd| fd.deinit(a);
         if (self.filter_armed) |fa| a.free(fa);
         if (self.debug_note) |dn| a.free(dn);
         self.config.deinit(a);
-        // Mark any in-flight search stale before freeing inbox if idle
-        self.inbox.active_id.store(std.math.maxInt(u64), .release);
-        self.inbox.deinit(a, self.io);
-        a.destroy(self.inbox);
+        // Close inbox and release App's reference; last live worker frees it (no UAF)
+        self.inbox.close();
+        self.inbox.release();
     }
 
     pub fn palette(self: *const App) style_mod.ThemeStyles {
@@ -448,28 +600,34 @@ pub const App = struct {
         self.popup_scroll = 0;
     }
 
-    pub fn logOp(self: *App, action: []const u8, target: []const u8, result: []const u8, duration: []const u8) void {
+    fn logOpFallible(self: *App, action: []const u8, target: []const u8, result: []const u8, duration: []const u8) !void {
         const secs: u64 = @intCast(@mod(@divFloor(Io.Clock.real.now(self.io).nanoseconds, std.time.ns_per_s), 86_400));
-        const elapsed = std.fmt.allocPrint(self.allocator, "{d:0>2}:{d:0>2}:{d:0>2}", .{ secs / 3600, (secs / 60) % 60, secs % 60 }) catch return;
-        const entry: OpEntry = .{
+        const elapsed = try std.fmt.allocPrint(self.allocator, "{d:0>2}:{d:0>2}:{d:0>2}", .{ secs / 3600, (secs / 60) % 60, secs % 60 });
+        errdefer self.allocator.free(elapsed);
+        const dup_action = try self.allocator.dupe(u8, action);
+        errdefer self.allocator.free(dup_action);
+        const dup_target = try self.allocator.dupe(u8, target);
+        errdefer self.allocator.free(dup_target);
+        const dup_result = try self.allocator.dupe(u8, result);
+        errdefer self.allocator.free(dup_result);
+        const dup_duration = try self.allocator.dupe(u8, duration);
+        errdefer self.allocator.free(dup_duration);
+
+        try self.ops_log.append(self.allocator, .{
             .elapsed = elapsed,
-            .action = self.allocator.dupe(u8, action) catch {
-                self.allocator.free(elapsed);
-                return;
-            },
-            .target = self.allocator.dupe(u8, target) catch return,
-            .result = self.allocator.dupe(u8, result) catch return,
-            .duration = self.allocator.dupe(u8, duration) catch return,
-        };
-        self.ops_log.append(self.allocator, entry) catch {
-            var tmp = entry;
-            tmp.deinit(self.allocator);
-            return;
-        };
+            .action = dup_action,
+            .target = dup_target,
+            .result = dup_result,
+            .duration = dup_duration,
+        });
         while (self.ops_log.items.len > 20) {
             var old = self.ops_log.orderedRemove(0);
             old.deinit(self.allocator);
         }
+    }
+
+    pub fn logOp(self: *App, action: []const u8, target: []const u8, result: []const u8, duration: []const u8) void {
+        self.logOpFallible(action, target, result, duration) catch {};
     }
 
     pub fn recordQuery(self: *App, query: []const u8) void {
@@ -512,6 +670,50 @@ pub const App = struct {
         const dup = allocator.dupe(u8, val) catch return;
         allocator.free(slot.*);
         slot.* = dup;
+    }
+
+    pub fn clearQueries(self: *App) void {
+        replaceStr(self.allocator, &self.last_query, "");
+        replaceStr(self.allocator, &self.last_query_search, "");
+        replaceStr(self.allocator, &self.last_query_installed, "");
+        replaceStr(self.allocator, &self.last_query_updates, "");
+    }
+
+    fn sanitizeSlice(allocator: std.mem.Allocator, slot: *[]u8) void {
+        if (safety_text.sanitizeTerminal(allocator, slot.*)) |s| {
+            allocator.free(slot.*);
+            slot.* = s;
+        } else |_| {}
+    }
+
+    fn sanitizeOptSlice(allocator: std.mem.Allocator, slot: *?[]u8) void {
+        if (slot.*) |v| {
+            if (safety_text.sanitizeTerminal(allocator, v)) |s| {
+                allocator.free(v);
+                slot.* = s;
+            } else |_| {}
+        }
+    }
+
+    fn sanitizeOptList(allocator: std.mem.Allocator, slot: *?[][]u8) void {
+        if (slot.*) |list| {
+            for (list) |*item| sanitizeSlice(allocator, item);
+        }
+    }
+
+    fn sanitizePackage(allocator: std.mem.Allocator, p: *model.Package) void {
+        sanitizeSlice(allocator, &p.name);
+        sanitizeSlice(allocator, &p.version);
+        sanitizeSlice(allocator, &p.repo);
+        sanitizeOptSlice(allocator, &p.description);
+        sanitizeOptSlice(allocator, &p.arch);
+        sanitizeOptSlice(allocator, &p.url);
+        sanitizeOptSlice(allocator, &p.maintainer);
+        sanitizeOptSlice(allocator, &p.reason);
+        sanitizeOptList(allocator, &p.depends);
+        sanitizeOptList(allocator, &p.optdepends);
+        sanitizeOptList(allocator, &p.required_by);
+        sanitizeOptList(allocator, &p.optional_for);
     }
 
     pub fn resyncKeepingRow(self: *App, keep: ?[]const u8) void {
@@ -564,29 +766,38 @@ pub const App = struct {
             @max(self.config.tui.layout_results_min, 4),
             self.filter_draft != null,
         );
-        const page: isize = @max(@as(isize, reg.results.height -| 2), 1);
+        const density = ui.layout.resolveRowDensity(self.config.tui.row_density, self.frame_area);
+        const header_rows: u16 = if (self.config.tui.column_header and density == .wide) 1 else 0;
+        const item_h: u16 = if (density == .compact) 1 else 2;
+        const usable_rows = (reg.results.height -| 2) -| header_rows;
+        const page: isize = @max(@as(isize, @intCast(usable_rows / item_h)), 1);
         const cur: isize = @intCast(self.list_state.selected() orelse 0);
         const next: usize = @intCast(std.math.clamp(cur + delta * page, 0, @as(isize, @intCast(len - 1))));
         self.list_state.select(next);
     }
 
+    fn cmpUpdatesPkg(_: void, a: model.Package, b: model.Package) bool {
+        const rc = std.ascii.orderIgnoreCase(a.repo, b.repo);
+        if (rc != .eq) return rc == .lt;
+        return std.ascii.orderIgnoreCase(a.name, b.name) == .lt;
+    }
+
     pub fn applyResults(self: *App, incoming: std.ArrayList(model.Package), query: []const u8) void {
-        const pkgs = incoming;
-        // Boundary display sanitization (CWE-150)
-        for (pkgs.items) |*p| {
-            if (safety_text.sanitizeTerminal(self.allocator, p.name)) |s| {
-                self.allocator.free(p.name);
-                p.name = s;
-            } else |_| {}
-            if (safety_text.sanitizeTerminal(self.allocator, p.version)) |s| {
-                self.allocator.free(p.version);
-                p.version = s;
-            } else |_| {}
-            if (p.description) |d| {
-                if (safety_text.sanitizeTerminal(self.allocator, d)) |s| {
-                    self.allocator.free(d);
-                    p.description = s;
-                } else |_| {}
+        self.applyResultsWithNote(incoming, query, null);
+    }
+
+    pub fn applyResultsWithNote(self: *App, incoming: std.ArrayList(model.Package), query: []const u8, leg_err_note: ?[]const u8) void {
+        var pkgs = incoming;
+        // Boundary display sanitization (CWE-150) across all rendered Package fields
+        for (pkgs.items) |*p| sanitizePackage(self.allocator, p);
+
+        if (self.mode == .updates) {
+            if (pkgs.items.len > 1) {
+                std.mem.sort(model.Package, pkgs.items, {}, cmpUpdatesPkg);
+            }
+            if (self.limit > 0 and pkgs.items.len > self.limit) {
+                for (pkgs.items[self.limit..]) |*drop| drop.deinit(self.allocator);
+                pkgs.items.len = self.limit;
             }
         }
 
@@ -607,10 +818,10 @@ pub const App = struct {
 
         const total = self.packages.items.len;
         var sbuf: [256]u8 = undefined;
-        switch (self.mode) {
-            .installed => {
+        const base_s: []const u8 = switch (self.mode) {
+            .installed => blk: {
                 replaceStr(self.allocator, &self.last_query_installed, query);
-                const s = if (total == 0)
+                break :blk if (total == 0)
                     (if (query.len == 0)
                         (if (self.orphans_only) "No orphans — system clean" else "No installed packages")
                     else
@@ -619,9 +830,8 @@ pub const App = struct {
                     std.fmt.bufPrint(&sbuf, "Orphans {d} (unrequired deps)", .{total}) catch "Orphans"
                 else
                     std.fmt.bufPrint(&sbuf, "Installed {d} (local {d})", .{ total, total }) catch "Installed";
-                self.setStatus(.info, s);
             },
-            .updates => {
+            .updates => blk: {
                 replaceStr(self.allocator, &self.last_query_updates, query);
                 var aur_c: usize = 0;
                 var fp_c: usize = 0;
@@ -629,13 +839,12 @@ pub const App = struct {
                     if (std.mem.eql(u8, p.repo, "aur")) aur_c += 1 else if (std.mem.eql(u8, p.repo, "flatpak")) fp_c += 1;
                 }
                 const repo_c = total -| aur_c -| fp_c;
-                const s = if (total == 0)
+                break :blk if (total == 0)
                     "System up to date"
                 else
                     std.fmt.bufPrint(&sbuf, "Updates {d} (repo {d} aur {d} flatpak {d}) — U:upgrade all", .{ total, repo_c, aur_c, fp_c }) catch "Updates";
-                self.setStatus(.info, s);
             },
-            .search => {
+            .search => blk: {
                 replaceStr(self.allocator, &self.last_query_search, query);
                 var aur_c: usize = 0;
                 var fp_c: usize = 0;
@@ -643,12 +852,19 @@ pub const App = struct {
                     if (std.mem.eql(u8, p.repo, "aur")) aur_c += 1 else if (std.mem.eql(u8, p.repo, "flatpak")) fp_c += 1;
                 }
                 const repo_c = total -| aur_c -| fp_c;
-                const s = if (total == 0)
+                break :blk if (total == 0)
                     std.fmt.bufPrint(&sbuf, "No results for '{s}'", .{query}) catch "No results"
                 else
                     std.fmt.bufPrint(&sbuf, "Found {d} (repo {d} aur {d} flatpak {d})", .{ total, repo_c, aur_c, fp_c }) catch "Found";
-                self.setStatus(.info, s);
             },
+        };
+
+        if (leg_err_note) |note| {
+            var wbuf: [384]u8 = undefined;
+            const full = std.fmt.bufPrint(&wbuf, "{s} — {s} failed; showing the rest", .{ base_s, note }) catch base_s;
+            self.setStatus(.warn, full);
+        } else {
+            self.setStatus(.info, base_s);
         }
     }
 
@@ -689,6 +905,27 @@ pub const App = struct {
         self.dirty = true;
     }
 
+    pub fn clearCache(self: *App) void {
+        self.search_cache.clear(self.allocator);
+    }
+
+    fn cacheKey(self: *const App, query: []const u8) ![]u8 {
+        return std.fmt.allocPrint(
+            self.allocator,
+            "{d}|{s}|{d}|{d}|{d}|{d}|{d}|{d}",
+            .{
+                @backingInt(self.mode),
+                query,
+                @intFromBool(self.orphans_only),
+                @backingInt(self.source),
+                @backingInt(self.aur_by),
+                @intFromBool(self.use_regex),
+                @intFromBool(self.installed_only),
+                self.limit,
+            },
+        );
+    }
+
     pub fn clearStagedAndLegs(self: *App) void {
         model.deinitPackages(self.allocator, &self.staged_packages);
         self.staged_search_id = null;
@@ -698,9 +935,9 @@ pub const App = struct {
         }
     }
 
-    // ---- Non-blocking background search/installed/updates workers -----------
+    // ---- Non-blocking parallel background search/installed/updates workers --
 
-    const WorkerArgs = struct {
+    const BatchCtx = struct {
         allocator: std.mem.Allocator,
         io: Io,
         inbox: *SearchInbox,
@@ -714,175 +951,224 @@ pub const App = struct {
         installed_only: bool,
         orphans_only: bool,
         flatpak_on: bool,
+        cfg: config.Config,
+        env_owned: ?std.process.Environ.Map,
         aur_rpc: []u8,
         timeout_secs: u64,
         skip_live: bool,
+        refs: std.atomic.Value(usize) = .init(1),
+        remaining_legs: std.atomic.Value(usize) = .init(0),
+
+        fn acquire(self: *BatchCtx) void {
+            _ = self.refs.fetchAdd(1, .monotonic);
+        }
+
+        fn release(self: *BatchCtx) void {
+            if (self.refs.fetchSub(1, .acq_rel) == 1) {
+                const a = self.allocator;
+                const inbox = self.inbox;
+                a.free(self.query);
+                a.free(self.aur_rpc);
+                self.cfg.deinit(a);
+                if (self.env_owned) |*em| em.deinit();
+                a.destroy(self);
+                inbox.release();
+            }
+        }
+
+        fn envPtr(self: *const BatchCtx) ?*const std.process.Environ.Map {
+            return if (self.env_owned) |*em| em else null;
+        }
+
+        fn finishLeg(self: *BatchCtx) void {
+            if (self.remaining_legs.fetchSub(1, .acq_rel) == 1) {
+                pushIfActive(self, .done, .empty, null);
+            }
+        }
     };
 
-    fn freeWorkerArgs(args: *WorkerArgs) void {
-        const a = args.allocator;
-        a.free(args.query);
-        a.free(args.aur_rpc);
-        a.destroy(args);
+    fn cloneEnvMap(allocator: std.mem.Allocator, src: ?*const std.process.Environ.Map) ?std.process.Environ.Map {
+        const s = src orelse return null;
+        var out = std.process.Environ.Map.init(allocator);
+        var it = s.iterator();
+        while (it.next()) |e| {
+            out.put(e.key_ptr.*, e.value_ptr.*) catch {
+                out.deinit();
+                return null;
+            };
+        }
+        return out;
     }
 
-    fn workerMain(args: *WorkerArgs) void {
-        defer freeWorkerArgs(args);
-        const a = args.allocator;
-        const io = args.io;
+    fn installedWorkerMain(ctx: *BatchCtx) void {
+        defer ctx.release();
+        const a = ctx.allocator;
+        const io = ctx.io;
+        if (!ctx.inbox.isActive(ctx.search_id)) return;
 
-        if (args.inbox.active_id.load(.acquire) != args.search_id) return;
-
-        switch (args.mode) {
-            .installed => {
-                var list: std.ArrayList(model.Package) = repo_search.searchLocal(a, io, args.query, args.limit, args.use_regex) catch .empty;
-                if (args.orphans_only) {
-                    var orph: std.ArrayList(model.Package) = orphans_mod.listOrphans(a, io) catch .empty;
-                    defer model.deinitPackages(a, &orph);
-                    var i: usize = 0;
-                    while (i < list.items.len) {
-                        var is_orph = false;
-                        for (orph.items) |op| {
-                            if (std.mem.eql(u8, op.name, list.items[i].name)) {
-                                is_orph = true;
-                                break;
-                            }
-                        }
-                        if (!is_orph) {
-                            var drop = list.orderedRemove(i);
-                            drop.deinit(a);
-                        } else {
-                            list.items[i].orphan = true;
-                            i += 1;
-                        }
+        var list: std.ArrayList(model.Package) = repo_search.searchLocal(a, io, ctx.query, ctx.limit, ctx.use_regex) catch .empty;
+        if (ctx.orphans_only) {
+            var orph: std.ArrayList(model.Package) = orphans_mod.listOrphans(a, io) catch .empty;
+            defer model.deinitPackages(a, &orph);
+            var i: usize = 0;
+            while (i < list.items.len) {
+                var is_orph = false;
+                for (orph.items) |op| {
+                    if (std.mem.eql(u8, op.name, list.items[i].name)) {
+                        is_orph = true;
+                        break;
                     }
                 }
-                if (args.inbox.active_id.load(.acquire) != args.search_id) {
-                    model.deinitPackages(a, &list);
-                    return;
+                if (!is_orph) {
+                    var drop = list.orderedRemove(i);
+                    drop.deinit(a);
+                } else {
+                    list.items[i].orphan = true;
+                    i += 1;
                 }
-                args.inbox.push(a, io, .{
-                    .search_id = args.search_id,
-                    .stage = .done,
-                    .query = a.dupe(u8, args.query) catch {
-                        model.deinitPackages(a, &list);
-                        return;
-                    },
-                    .packages = list,
-                });
-            },
-            .updates => {
-                var http_client: http.Client = .{ .allocator = a, .io = io };
-                defer http_client.deinit();
-                const aur_cfg: aur_search.AurConfig = .{
-                    .rpc_url = args.aur_rpc,
-                    .timeout_secs = @max(args.timeout_secs, 1),
-                    .skip_live = args.skip_live,
-                };
+            }
+        }
+        pushIfActive(ctx, .done, list, null);
+    }
 
-                // Repo updates
-                var repo_pkgs: std.ArrayList(model.Package) = .empty;
-                if (updates_mod.checkRepoUpdates(a, io)) |u_val| {
-                    var u = u_val;
-                    defer updates_mod.deinitUpdates(a, &u);
-                    appendFilteredUpdates(a, &repo_pkgs, u.items, args.query);
-                } else |_| {}
-                pushIfActive(args, .repo, repo_pkgs, null);
+    fn repoLegMain(ctx: *BatchCtx) void {
+        defer {
+            ctx.finishLeg();
+            ctx.release();
+        }
+        const a = ctx.allocator;
+        const io = ctx.io;
+        if (!ctx.inbox.isActive(ctx.search_id)) return;
 
-                // AUR updates
-                var aur_pkgs: std.ArrayList(model.Package) = .empty;
-                if (updates_mod.checkAurUpdates(a, io, &http_client, aur_cfg)) |rep_val| {
-                    var rep = rep_val;
-                    defer rep.deinit(a);
-                    appendFilteredUpdates(a, &aur_pkgs, rep.updates.items, args.query);
-                } else |_| {}
-                pushIfActive(args, .aur, aur_pkgs, null);
-
-                // Flatpak updates
-                if (args.flatpak_on) {
-                    var fp_pkgs: std.ArrayList(model.Package) = .empty;
-                    var dummy_cfg = config.Config.initDefault(a) catch null;
-                    defer if (dummy_cfg) |*dc| dc.deinit(a);
-                    if (dummy_cfg) |dc| {
-                        var u: std.ArrayList(updates_mod.PkgUpdate) = sources.checkFlatpakUpdatesCached(a, io, dc, null) catch .empty;
-                        defer updates_mod.deinitUpdates(a, &u);
-                        appendFilteredUpdates(a, &fp_pkgs, u.items, args.query);
-                    }
-                    pushIfActive(args, .flatpak, fp_pkgs, null);
-                }
-
-                pushIfActive(args, .done, .empty, null);
-            },
-            .search => {
-                const planned = plannedLegs(args.source, args.installed_only, args.flatpak_on);
-                var http_client: http.Client = .{ .allocator = a, .io = io };
-                defer http_client.deinit();
-                const aur_cfg: aur_search.AurConfig = .{
-                    .rpc_url = args.aur_rpc,
-                    .timeout_secs = @max(args.timeout_secs, 1),
-                    .skip_live = args.skip_live,
-                };
-
-                if (planned[0]) {
-                    var repo_err: ?[]u8 = null;
-                    const repo_res: std.ArrayList(model.Package) = repo_search.searchRepo(a, io, args.query, args.limit, args.use_regex, args.installed_only) catch |e| blk: {
-                        repo_err = a.dupe(u8, @errorName(e)) catch null;
-                        break :blk .empty;
-                    };
-                    pushIfActive(args, .repo, repo_res, repo_err);
-                }
-                if (planned[1]) {
-                    var aur_err: ?[]u8 = null;
-                    const aur_res: std.ArrayList(model.Package) = aur_search.searchAur(
-                        a,
-                        io,
-                        &http_client,
-                        args.query,
-                        args.aur_by,
-                        args.limit,
-                        args.use_regex,
-                        aur_cfg,
-                    ) catch |e| blk: {
-                        aur_err = a.dupe(u8, @errorName(e)) catch null;
-                        break :blk .empty;
-                    };
-                    pushIfActive(args, .aur, aur_res, aur_err);
-                }
-                if (planned[2]) {
-                    var fp_pkgs: std.ArrayList(model.Package) = .empty;
-                    var dummy_cfg = config.Config.initDefault(a) catch null;
-                    defer if (dummy_cfg) |*dc| dc.deinit(a);
-                    if (dummy_cfg) |dc| {
-                        fp_pkgs = sources.searchFlatpakWithConfig(a, io, args.query, args.limit, args.use_regex, dc, null) catch .empty;
-                    }
-                    pushIfActive(args, .flatpak, fp_pkgs, null);
-                }
-                pushIfActive(args, .done, .empty, null);
-            },
+        if (ctx.mode == .updates) {
+            var repo_pkgs: std.ArrayList(model.Package) = .empty;
+            var repo_err: ?[]u8 = null;
+            if (updates_mod.checkRepoUpdates(a, io)) |u_val| {
+                var u = u_val;
+                defer updates_mod.deinitUpdates(a, &u);
+                appendFilteredUpdates(a, &repo_pkgs, u.items, ctx.query);
+            } else |e| {
+                repo_err = a.dupe(u8, @errorName(e)) catch null;
+            }
+            pushIfActive(ctx, .repo, repo_pkgs, repo_err);
+        } else {
+            var repo_err: ?[]u8 = null;
+            const repo_res: std.ArrayList(model.Package) = repo_search.searchRepo(a, io, ctx.query, ctx.limit, ctx.use_regex, ctx.installed_only) catch |e| blk: {
+                repo_err = a.dupe(u8, @errorName(e)) catch null;
+                break :blk .empty;
+            };
+            pushIfActive(ctx, .repo, repo_res, repo_err);
         }
     }
 
-    fn pushIfActive(args: *WorkerArgs, stage: SearchStage, pkgs: std.ArrayList(model.Package), err_msg: ?[]u8) void {
-        const a = args.allocator;
-        if (args.inbox.active_id.load(.acquire) != args.search_id) {
+    fn aurLegMain(ctx: *BatchCtx) void {
+        defer {
+            ctx.finishLeg();
+            ctx.release();
+        }
+        const a = ctx.allocator;
+        const io = ctx.io;
+        if (!ctx.inbox.isActive(ctx.search_id)) return;
+
+        var http_client: http.Client = .{ .allocator = a, .io = io };
+        defer http_client.deinit();
+        const aur_cfg: aur_search.AurConfig = .{
+            .rpc_url = ctx.aur_rpc,
+            .timeout_secs = @max(ctx.timeout_secs, 1),
+            .skip_live = ctx.skip_live,
+        };
+
+        if (ctx.mode == .updates) {
+            var aur_pkgs: std.ArrayList(model.Package) = .empty;
+            var aur_err: ?[]u8 = null;
+            if (updates_mod.checkAurUpdates(a, io, &http_client, aur_cfg)) |rep_val| {
+                var rep = rep_val;
+                defer rep.deinit(a);
+                appendFilteredUpdates(a, &aur_pkgs, rep.updates.items, ctx.query);
+            } else |e| {
+                aur_err = a.dupe(u8, @errorName(e)) catch null;
+            }
+            pushIfActive(ctx, .aur, aur_pkgs, aur_err);
+        } else {
+            var aur_err: ?[]u8 = null;
+            const aur_res: std.ArrayList(model.Package) = aur_search.searchAur(
+                a,
+                io,
+                &http_client,
+                ctx.query,
+                ctx.aur_by,
+                ctx.limit,
+                ctx.use_regex,
+                aur_cfg,
+            ) catch |e| blk: {
+                aur_err = a.dupe(u8, @errorName(e)) catch null;
+                break :blk .empty;
+            };
+            pushIfActive(ctx, .aur, aur_res, aur_err);
+        }
+    }
+
+    fn flatpakLegMain(ctx: *BatchCtx) void {
+        defer {
+            ctx.finishLeg();
+            ctx.release();
+        }
+        const a = ctx.allocator;
+        const io = ctx.io;
+        if (!ctx.inbox.isActive(ctx.search_id)) return;
+
+        if (ctx.mode == .updates) {
+            var fp_pkgs: std.ArrayList(model.Package) = .empty;
+            var fp_err: ?[]u8 = null;
+            if (sources.checkFlatpakUpdatesCached(a, io, ctx.cfg, ctx.envPtr())) |u_val| {
+                var u = u_val;
+                defer updates_mod.deinitUpdates(a, &u);
+                appendFilteredUpdates(a, &fp_pkgs, u.items, ctx.query);
+            } else |e| {
+                fp_err = a.dupe(u8, @errorName(e)) catch null;
+            }
+            pushIfActive(ctx, .flatpak, fp_pkgs, fp_err);
+        } else {
+            var fp_err: ?[]u8 = null;
+            const fp_pkgs: std.ArrayList(model.Package) = sources.searchFlatpakWithConfig(a, io, ctx.query, ctx.limit, ctx.use_regex, ctx.cfg, ctx.envPtr()) catch |e| blk: {
+                fp_err = a.dupe(u8, @errorName(e)) catch null;
+                break :blk .empty;
+            };
+            pushIfActive(ctx, .flatpak, fp_pkgs, fp_err);
+        }
+    }
+
+    fn pushIfActive(ctx: *BatchCtx, stage: SearchStage, pkgs: std.ArrayList(model.Package), err_msg: ?[]u8) void {
+        const a = ctx.allocator;
+        if (!ctx.inbox.isActive(ctx.search_id)) {
             var p = pkgs;
             model.deinitPackages(a, &p);
             if (err_msg) |e| a.free(e);
             return;
         }
-        const qdup = a.dupe(u8, args.query) catch {
+        const qdup = a.dupe(u8, ctx.query) catch {
             var p = pkgs;
             model.deinitPackages(a, &p);
             if (err_msg) |e| a.free(e);
             return;
         };
-        args.inbox.push(a, args.io, .{
-            .search_id = args.search_id,
+        ctx.inbox.push(.{
+            .search_id = ctx.search_id,
             .stage = stage,
             .query = qdup,
             .packages = pkgs,
             .err_msg = err_msg,
         });
+    }
+
+    fn spawnLeg(ctx: *BatchCtx, comptime func: anytype) void {
+        ctx.acquire();
+        if (std.Thread.spawn(.{}, func, .{ctx})) |th| {
+            th.detach();
+        } else |_| {
+            ctx.finishLeg();
+            ctx.release();
+        }
     }
 
     fn appendFilteredUpdates(allocator: std.mem.Allocator, out: *std.ArrayList(model.Package), items: []const updates_mod.PkgUpdate, query: []const u8) void {
@@ -921,6 +1207,20 @@ pub const App = struct {
             return;
         }
 
+        // Serve immediately from 32-entry FIFO result cache when available
+        if (self.cacheKey(query)) |ck| {
+            defer self.allocator.free(ck);
+            if (self.search_cache.getClone(self.allocator, ck)) |cached_pkgs| {
+                self.next_search_id +%= 1;
+                if (self.next_search_id == 0) self.next_search_id = 1;
+                self.search_id = self.next_search_id;
+                self.inbox.active_id.store(self.search_id, .release);
+                if (self.mode == .search) self.recordQuery(query);
+                self.applyResults(cached_pkgs, query);
+                return;
+            }
+        } else |_| {}
+
         self.is_loading = true;
         self.dirty = true;
         self.next_search_id +%= 1;
@@ -928,55 +1228,184 @@ pub const App = struct {
         self.search_id = self.next_search_id;
         self.inbox.active_id.store(self.search_id, .release);
 
-        const fp_on = (self.source == .flatpak or self.source == .all) and !self.installed_only and self.config.behavior.flatpak_enabled;
+        const fp_on = if (self.mode == .updates)
+            self.config.behavior.flatpak_enabled
+        else
+            (self.source == .flatpak or self.source == .all) and !self.installed_only and self.config.behavior.flatpak_enabled;
+
+        const planned = if (self.mode == .updates)
+            plannedLegs(.all, false, fp_on)
+        else
+            plannedLegs(self.source, self.installed_only, fp_on);
+
         if (self.mode == .search) {
-            self.legs = StagedLegs.init(self.allocator, self.io, query, plannedLegs(self.source, self.installed_only, fp_on)) catch null;
+            self.legs = StagedLegs.init(self.allocator, self.io, query, planned) catch null;
             self.recordQuery(query);
         } else if (self.mode == .updates) {
-            self.legs = StagedLegs.init(self.allocator, self.io, query, plannedLegs(.all, false, self.config.behavior.flatpak_enabled)) catch null;
+            self.legs = StagedLegs.init(self.allocator, self.io, query, planned) catch null;
             self.setStatus(.info, "Checking for updates...");
         } else {
             self.setStatus(.info, if (self.orphans_only) "Listing orphans..." else "Listing installed packages...");
         }
 
-        const wargs = self.allocator.create(WorkerArgs) catch return;
-        wargs.* = .{
+        const ctx = self.allocator.create(BatchCtx) catch {
+            self.is_loading = false;
+            return;
+        };
+        const q_dup = self.allocator.dupe(u8, query) catch {
+            self.allocator.destroy(ctx);
+            self.is_loading = false;
+            return;
+        };
+        const rpc_dup = self.allocator.dupe(u8, self.config.aurRpcUrl()) catch {
+            self.allocator.free(q_dup);
+            self.allocator.destroy(ctx);
+            self.is_loading = false;
+            return;
+        };
+        const cfg_clone = settings_modal.cloneConfig(self.allocator, self.config) catch {
+            self.allocator.free(rpc_dup);
+            self.allocator.free(q_dup);
+            self.allocator.destroy(ctx);
+            self.is_loading = false;
+            return;
+        };
+
+        self.inbox.acquire();
+        ctx.* = .{
             .allocator = self.allocator,
             .io = self.io,
             .inbox = self.inbox,
             .search_id = self.search_id,
             .mode = self.mode,
-            .query = self.allocator.dupe(u8, query) catch {
-                self.allocator.destroy(wargs);
-                return;
-            },
+            .query = q_dup,
             .limit = self.limit,
             .source = self.source,
             .aur_by = self.aur_by,
             .use_regex = self.use_regex,
             .installed_only = self.installed_only,
             .orphans_only = self.orphans_only,
-            .flatpak_on = if (self.mode == .updates) self.config.behavior.flatpak_enabled else fp_on,
-            .aur_rpc = self.allocator.dupe(u8, self.config.aurRpcUrl()) catch {
-                self.allocator.free(wargs.query);
-                self.allocator.destroy(wargs);
-                return;
-            },
+            .flatpak_on = fp_on,
+            .cfg = cfg_clone,
+            .env_owned = cloneEnvMap(self.allocator, self.environ_map),
+            .aur_rpc = rpc_dup,
             .timeout_secs = self.config.search.timeout_secs,
             .skip_live = if (self.environ_map) |env| env.get("PAKMAP_SKIP_LIVE") != null else std.c.getenv("PAKMAP_SKIP_LIVE") != null,
         };
-        if (std.Thread.spawn(.{}, workerMain, .{wargs})) |th| {
-            th.detach();
-        } else |_| {
-            freeWorkerArgs(wargs);
-            self.is_loading = false;
+        defer ctx.release();
+
+        if (self.mode == .installed) {
+            ctx.acquire();
+            if (std.Thread.spawn(.{}, installedWorkerMain, .{ctx})) |th| {
+                th.detach();
+            } else |_| {
+                ctx.release();
+                self.is_loading = false;
+            }
+            return;
         }
+
+        const total_legs: usize = @as(usize, @intFromBool(planned[0])) +
+            @as(usize, @intFromBool(planned[1])) +
+            @as(usize, @intFromBool(planned[2]));
+        if (total_legs == 0) {
+            pushIfActive(ctx, .done, .empty, null);
+            return;
+        }
+        ctx.remaining_legs.store(total_legs, .release);
+
+        if (planned[0]) spawnLeg(ctx, repoLegMain);
+        if (planned[1]) spawnLeg(ctx, aurLegMain);
+        if (planned[2]) spawnLeg(ctx, flatpakLegMain);
+    }
+
+    const NewsWorkerArgs = struct {
+        allocator: std.mem.Allocator,
+        io: Io,
+        inbox: *SearchInbox,
+        gen: u64,
+        news_enabled: bool,
+        timeout_secs: u64,
+        skip_live: bool,
+    };
+
+    fn newsWorkerMain(args: *NewsWorkerArgs) void {
+        const a = args.allocator;
+        const io = args.io;
+        const inbox = args.inbox;
+        const gen = args.gen;
+        const enabled = args.news_enabled;
+        const timeout_secs = args.timeout_secs;
+        const skip_live = args.skip_live;
+        a.destroy(args);
+        defer inbox.release();
+
+        if (inbox.closed.load(.acquire) or inbox.news_gen.load(.acquire) != gen) return;
+
+        var http_client: http.Client = .{ .allocator = a, .io = io };
+        defer http_client.deinit();
+        var news: std.ArrayList(news_mod.NewsItem) = news_mod.fetchArchNews(
+            a,
+            io,
+            &http_client,
+            enabled,
+            timeout_secs,
+            skip_live,
+        ) catch .empty;
+        defer news_mod.deinitNews(a, &news);
+
+        var warn_text: ?[]u8 = null;
+        const now_epoch: i64 = @intCast(@divFloor(Io.Clock.real.now(io).nanoseconds, std.time.ns_per_s));
+        if (news_mod.hasIntervention(news.items, now_epoch, true)) {
+            var wb: std.ArrayList(u8) = .empty;
+            var count: usize = 0;
+            for (news.items) |it| {
+                if (!it.needs_action) continue;
+                if (count > 0) wb.appendSlice(a, "; ") catch {};
+                wb.appendSlice(a, it.title) catch {};
+                count += 1;
+                if (count >= 2) break;
+            }
+            warn_text = wb.toOwnedSlice(a) catch null;
+        }
+        inbox.setNewsResult(gen, warn_text);
+    }
+
+    fn formatLegErrors(allocator: std.mem.Allocator, legs: *const StagedLegs) ?[]u8 {
+        const labels = [3][]const u8{ "repo", "aur", "flatpak" };
+        var out: std.ArrayList(u8) = .empty;
+        errdefer out.deinit(allocator);
+        var count: usize = 0;
+        for (0..3) |i| {
+            if (!legs.planned[i]) continue;
+            if (legs.legs[i].err) |e| {
+                if (count > 0) out.appendSlice(allocator, ", ") catch return null;
+                const part = std.fmt.allocPrint(allocator, "{s} ({s})", .{ labels[i], e }) catch return null;
+                defer allocator.free(part);
+                out.appendSlice(allocator, part) catch return null;
+                count += 1;
+            }
+        }
+        if (count == 0) {
+            out.deinit(allocator);
+            return null;
+        }
+        return out.toOwnedSlice(allocator) catch null;
     }
 
     pub fn pollSearchResults(self: *App) void {
+        if (self.news_checking) {
+            if (self.inbox.takeNewsResult(self.news_gen)) |nr| {
+                self.news_checking = false;
+                if (self.upgrade_warn) |old| self.allocator.free(old);
+                self.upgrade_warn = nr.warn;
+                self.dirty = true;
+            }
+        }
+
         var pending: std.ArrayList(SearchMsg) = .empty;
         defer pending.deinit(self.allocator);
-        self.inbox.drain(self.allocator, self.io, &pending);
+        self.inbox.drain(&pending);
 
         for (pending.items) |*msg| {
             if (msg.search_id != self.search_id) {
@@ -991,6 +1420,9 @@ pub const App = struct {
                             self.debug_note = std.fmt.allocPrint(self.allocator, "last search observed at {d} ms", .{self.elapsedMsSince(l.started_ns)}) catch null;
                         }
                     }
+                    const leg_err_note: ?[]u8 = if (self.legs) |*l| formatLegErrors(self.allocator, l) else null;
+                    defer if (leg_err_note) |n| self.allocator.free(n);
+                    const had_leg_err = leg_err_note != null;
                     if (self.legs) |*l| {
                         l.deinit(self.allocator);
                         self.legs = null;
@@ -1004,7 +1436,13 @@ pub const App = struct {
                         msg.packages = .empty;
                         break :blk p;
                     };
-                    self.applyResults(pkgs, msg.query);
+                    self.applyResultsWithNote(pkgs, msg.query, leg_err_note);
+                    if (!had_leg_err) {
+                        if (self.cacheKey(msg.query)) |ck| {
+                            defer self.allocator.free(ck);
+                            self.search_cache.putClone(self.allocator, ck, self.packages.items);
+                        } else |_| {}
+                    }
                     msg.deinit(self.allocator);
                 },
                 .repo, .aur, .flatpak => {
@@ -1024,6 +1462,15 @@ pub const App = struct {
                         msg.packages.clearRetainingCapacity();
                     }
                     if (self.legs) |*l| l.applyLeg(self.allocator, msg.stage, cnt, msg.err_msg);
+                    if (self.mode == .search) {
+                        var ibuf: [160]u8 = undefined;
+                        const interim = std.fmt.bufPrint(
+                            &ibuf,
+                            "Searching for '{s}' — {d} found so far...",
+                            .{ msg.query, self.staged_packages.items.len },
+                        ) catch "Searching...";
+                        self.setStatus(.info, interim);
+                    }
                     self.dirty = true;
                     msg.deinit(self.allocator);
                 },
@@ -1052,14 +1499,30 @@ pub const App = struct {
         switch (outcome) {
             .nothing => self.setStatus(.info, "No changes to save"),
             .saved => |s| {
+                // Keep live App config in sync with saved settings
+                if (settings_modal.cloneConfig(self.allocator, modal.draft)) |fresh_cfg| {
+                    self.config.deinit(self.allocator);
+                    self.config = fresh_cfg;
+                } else |_| {}
                 if (s.theme_written > 0) {
-                    // Live-apply theme keys; honor one-way no_color
-                    self.styles = style_mod.ThemeStyles.colored(modal.draft.theme);
-                    if (modal.draft.theme.no_color) self.no_color = true;
+                    self.styles = style_mod.ThemeStyles.colored(self.config.theme);
+                    self.styles_mono = style_mod.ThemeStyles.monochrome();
+                    if (self.config.theme.no_color or self.no_color_cli) self.no_color = true;
                 }
-                var b: [128]u8 = undefined;
-                const msg = std.fmt.bufPrint(&b, "Saved {d} setting(s) to user config", .{s.written}) catch "Saved";
-                self.setStatus(.success, msg);
+                self.border_type = style_mod.borderTypeFromStr(self.config.tui.border);
+                self.readonly = self.readonly or self.config.isReadonly();
+                var b: [256]u8 = undefined;
+                if (s.warnings.items.len > 0) {
+                    const msg = std.fmt.bufPrint(
+                        &b,
+                        "Saved {d} setting(s) with {d} warning(s): {s}",
+                        .{ s.written, s.warnings.items.len, s.warnings.items[0] },
+                    ) catch "Saved with warnings";
+                    self.setStatus(.warn, msg);
+                } else {
+                    const msg = std.fmt.bufPrint(&b, "Saved {d} setting(s) to user config", .{s.written}) catch "Saved";
+                    self.setStatus(.success, msg);
+                }
             },
             .failed => |f| {
                 self.setStatus(.err, f.err.msg);
@@ -1128,9 +1591,15 @@ pub const App = struct {
                     @max(self.config.tui.layout_results_min, 4),
                     self.filter_draft != null,
                 );
-                const list = reg.results;
-                if (me.row <= list.y or me.row >= list.bottom()) return;
-                const row = @as(usize, me.row - list.y - 1) + self.list_state.offset;
+                const split = ui.layout.splitPreview(reg.results, self.config.tui.preview_pane);
+                const list = split.list;
+                if (me.col <= list.x or me.col + 1 >= list.right()) return;
+                const density = ui.layout.resolveRowDensity(self.config.tui.row_density, self.frame_area);
+                const header_rows: u16 = if (self.config.tui.column_header and density == .wide) 1 else 0;
+                const first_row_y = list.y + 1 + header_rows;
+                if (me.row < first_row_y or me.row + 1 >= list.bottom()) return;
+                const item_h: usize = if (density == .compact) 1 else 2;
+                const row = self.list_state.offset + (@as(usize, me.row - first_row_y) / item_h);
                 if (row >= len) return;
                 self.list_state.select(row);
                 self.focus = .list;
@@ -1154,6 +1623,9 @@ pub const App = struct {
         switch (action) {
             .close_popup_dismiss => {
                 self.closePopup();
+                self.news_checking = false;
+                self.news_gen +%= 1;
+                self.inbox.news_gen.store(self.news_gen, .release);
                 if (self.upgrade_warn) |w| {
                     self.allocator.free(w);
                     self.upgrade_warn = null;
@@ -1163,10 +1635,22 @@ pub const App = struct {
                 if (self.popup == .help) self.closePopup();
             },
             .close_popup_simple => self.closePopup(),
-            .popup_scroll_up => self.popup_scroll -|= 1,
+            .popup_scroll_up => {
+                if (self.popup == .history) {
+                    self.popup.history -|= 1;
+                } else {
+                    self.popup_scroll -|= 1;
+                }
+            },
             .popup_scroll_down => {
-                const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
-                self.popup_scroll = @min(self.popup_scroll +| 1, m.max_scroll);
+                if (self.popup == .history) {
+                    if (self.query_history.items.len > 0) {
+                        self.popup.history = @min(self.popup.history + 1, self.query_history.items.len - 1);
+                    }
+                } else {
+                    const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
+                    self.popup_scroll = @min(self.popup_scroll +| 1, m.max_scroll);
+                }
             },
             .popup_page_up => {
                 const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
@@ -1176,10 +1660,20 @@ pub const App = struct {
                 const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
                 self.popup_scroll = @min(self.popup_scroll +| @max(m.page_rows, 1), m.max_scroll);
             },
-            .popup_scroll_top => self.popup_scroll = 0,
+            .popup_scroll_top => {
+                if (self.popup == .history) {
+                    self.popup.history = 0;
+                } else {
+                    self.popup_scroll = 0;
+                }
+            },
             .popup_scroll_bottom => {
-                const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
-                self.popup_scroll = m.max_scroll;
+                if (self.popup == .history) {
+                    self.popup.history = self.query_history.items.len -| 1;
+                } else {
+                    const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
+                    self.popup_scroll = m.max_scroll;
+                }
             },
             .open_op_log => {
                 self.popup.deinit(self.allocator);
@@ -1203,7 +1697,10 @@ pub const App = struct {
             },
             .palette_backspace => {
                 if (self.popup == .command_palette and self.popup.command_palette.query.items.len > 0) {
-                    _ = self.popup.command_palette.query.pop();
+                    const items = self.popup.command_palette.query.items;
+                    var end = items.len - 1;
+                    while (end > 0 and (items[end] & 0xC0) == 0x80) : (end -= 1) {}
+                    self.popup.command_palette.query.items.len = end;
                     self.popup.command_palette.selected = 0;
                 }
             },
@@ -1312,16 +1809,23 @@ pub const App = struct {
                 self.focus = .list;
             },
             .confirm_selected => {
-                if (self.selectedPackageClone()) |pkg| {
+                if (self.selectedPackageClone()) |pkg_val| {
+                    var pkg = pkg_val;
                     self.popup.deinit(self.allocator);
-                    self.popup = switch (self.mode) {
-                        .search => .{ .confirm = pkg },
-                        .installed => .{ .confirm_remove = pkg },
-                        .updates => .{ .confirm_upgrade_one = .{
-                            .pkg = pkg,
-                            .old_version = self.allocator.dupe(u8, upgradeOldVersion(pkg) orelse "?") catch return,
-                        } },
-                    };
+                    switch (self.mode) {
+                        .search => self.popup = .{ .confirm = pkg },
+                        .installed => self.popup = .{ .confirm_remove = pkg },
+                        .updates => {
+                            const old_v = self.allocator.dupe(u8, upgradeOldVersion(pkg) orelse "?") catch {
+                                pkg.deinit(self.allocator);
+                                return;
+                            };
+                            self.popup = .{ .confirm_upgrade_one = .{
+                                .pkg = pkg,
+                                .old_version = old_v,
+                            } };
+                        },
+                    }
                 }
             },
             .upgrade_all => {
@@ -1329,36 +1833,47 @@ pub const App = struct {
                     self.allocator.free(old);
                     self.upgrade_warn = null;
                 }
-                var http_client: http.Client = .{ .allocator = self.allocator, .io = self.io };
-                defer http_client.deinit();
-                const skip_live = if (self.environ_map) |env| env.get("PAKMAP_SKIP_LIVE") != null else std.c.getenv("PAKMAP_SKIP_LIVE") != null;
-                var news: std.ArrayList(news_mod.NewsItem) = news_mod.fetchArchNews(
-                    self.allocator,
-                    self.io,
-                    &http_client,
-                    self.config.behavior.news_enabled,
-                    self.config.search.timeout_secs,
-                    skip_live,
-                ) catch .empty;
-                defer news_mod.deinitNews(self.allocator, &news);
-                const now_epoch: i64 = @intCast(@divFloor(Io.Clock.real.now(self.io).nanoseconds, std.time.ns_per_s));
-                if (news_mod.hasIntervention(news.items, now_epoch, true)) {
-                    var wb: std.ArrayList(u8) = .empty;
-                    var count: usize = 0;
-                    for (news.items) |it| {
-                        if (!it.needs_action) continue;
-                        if (count > 0) wb.appendSlice(self.allocator, "; ") catch {};
-                        wb.appendSlice(self.allocator, it.title) catch {};
-                        count += 1;
-                        if (count >= 2) break;
-                    }
-                    self.upgrade_warn = wb.toOwnedSlice(self.allocator) catch null;
-                }
                 self.popup.deinit(self.allocator);
                 self.popup = .confirm_upgrade;
+
+                const skip_live = if (self.environ_map) |env| env.get("PAKMAP_SKIP_LIVE") != null else std.c.getenv("PAKMAP_SKIP_LIVE") != null;
+                if (!self.config.behavior.news_enabled or skip_live) {
+                    self.news_checking = false;
+                    return;
+                }
+                self.news_gen +%= 1;
+                if (self.news_gen == 0) self.news_gen = 1;
+                self.inbox.news_gen.store(self.news_gen, .release);
+                const nargs = self.allocator.create(NewsWorkerArgs) catch {
+                    self.news_checking = false;
+                    return;
+                };
+                self.inbox.acquire();
+                nargs.* = .{
+                    .allocator = self.allocator,
+                    .io = self.io,
+                    .inbox = self.inbox,
+                    .gen = self.news_gen,
+                    .news_enabled = self.config.behavior.news_enabled,
+                    .timeout_secs = self.config.search.timeout_secs,
+                    .skip_live = skip_live,
+                };
+                self.news_checking = true;
+                if (std.Thread.spawn(.{}, newsWorkerMain, .{nargs})) |th| {
+                    th.detach();
+                } else |_| {
+                    self.allocator.destroy(nargs);
+                    self.inbox.release();
+                    self.news_checking = false;
+                }
             },
             .toggle_orphans => {
                 self.orphans_only = !self.orphans_only;
+                if (self.selected_remembered) |old| {
+                    self.allocator.free(old);
+                    self.selected_remembered = null;
+                }
+                self.list_state.select(null);
                 replaceStr(self.allocator, &self.last_query, "");
                 self.is_loading = true;
                 self.triggerSearch();
@@ -1527,7 +2042,8 @@ pub const App = struct {
                 }
             }
 
-            const poll_ms: i32 = @intCast(std.math.clamp(self.config.tui.poll_ms, 50, 1000));
+            const base_poll: i32 = @intCast(std.math.clamp(self.config.tui.poll_ms, 50, 1000));
+            const poll_ms: i32 = if (self.is_loading or self.news_checking) @min(base_poll, 150) else base_poll;
             if (term.pollEvent(poll_ms)) |ev| {
                 self.handleEvent(ev, term);
             }
@@ -1543,3 +2059,167 @@ pub const App = struct {
         }
     }
 };
+
+test "Phase 1: SearchInbox refcount prevents UAF on close/release with live worker" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+
+    const inbox = try SearchInbox.create(gpa, io);
+    inbox.active_id.store(1, .release);
+
+    // Simulate worker holding a reference while App closes and releases
+    inbox.acquire();
+    const WorkerCtx = struct {
+        inbox: *SearchInbox,
+        fn run(ctx: *@This()) void {
+            defer ctx.inbox.release();
+            var i: usize = 0;
+            while (i < 64) : (i += 1) {
+                if (!ctx.inbox.isActive(1)) break;
+                std.Thread.yield() catch {};
+            }
+            // Pushing after close must cleanly free msg without UAF or leak
+            const q = ctx.inbox.allocator.dupe(u8, "late") catch return;
+            ctx.inbox.push(.{
+                .search_id = 1,
+                .stage = .done,
+                .query = q,
+                .packages = .empty,
+            });
+        }
+    };
+    var wctx: WorkerCtx = .{ .inbox = inbox };
+    const th = try std.Thread.spawn(.{}, WorkerCtx.run, .{&wctx});
+    inbox.close();
+    inbox.release();
+    th.join();
+}
+
+test "Phase 1: sanitizePackage strips ANSI/control escapes from all Package fields" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+
+    var app = try App.init(gpa, io, "");
+    defer app.deinit();
+
+    var pkg = try model.Package.minimal(gpa, "foo\x1b[31mbar", "1.0\x07", "extra\x1b]0;pwn\x07");
+    pkg.description = try gpa.dupe(u8, "desc\x1b[2Jok");
+    pkg.url = try gpa.dupe(u8, "https://example.com/\x1b[31mx");
+    pkg.maintainer = try gpa.dupe(u8, "bob\x1b[1m");
+    const deps = try gpa.alloc([]u8, 1);
+    deps[0] = try gpa.dupe(u8, "glibc\x1b[32m");
+    pkg.depends = deps;
+
+    var incoming: std.ArrayList(model.Package) = .empty;
+    try incoming.append(gpa, pkg);
+    app.applyResults(incoming, "foo");
+
+    const p = app.packages.items[0];
+    try std.testing.expect(std.mem.indexOfScalar(u8, p.name, 0x1b) == null);
+    try std.testing.expect(std.mem.indexOfScalar(u8, p.version, 0x07) == null);
+    try std.testing.expect(std.mem.indexOfScalar(u8, p.repo, 0x1b) == null);
+    try std.testing.expect(std.mem.indexOfScalar(u8, p.description.?, 0x1b) == null);
+    try std.testing.expect(std.mem.indexOfScalar(u8, p.url.?, 0x1b) == null);
+    try std.testing.expect(std.mem.indexOfScalar(u8, p.maintainer.?, 0x1b) == null);
+    try std.testing.expect(std.mem.indexOfScalar(u8, p.depends.?[0], 0x1b) == null);
+}
+
+test "Phase 2: SearchCache stores up to 32 FIFO entries, hits on repeat, and clears cleanly" {
+    const gpa = std.testing.allocator;
+    var cache: SearchCache = .{};
+    defer cache.deinit(gpa);
+
+    var p1 = try model.Package.minimal(gpa, "ripgrep", "14.1.0-1", "extra");
+    defer p1.deinit(gpa);
+    cache.putClone(gpa, "k1", &.{p1});
+
+    var hit = cache.getClone(gpa, "k1").?;
+    defer model.deinitPackages(gpa, &hit);
+    try std.testing.expectEqual(@as(usize, 1), hit.items.len);
+    try std.testing.expectEqualStrings("ripgrep", hit.items[0].name);
+
+    // Fill past max_entries (32) to verify FIFO eviction
+    var i: usize = 0;
+    while (i < SearchCache.max_entries + 4) : (i += 1) {
+        var kb: [32]u8 = undefined;
+        const ks = std.fmt.bufPrint(&kb, "entry-{d}", .{i}) catch unreachable;
+        cache.putClone(gpa, ks, &.{p1});
+    }
+    try std.testing.expectEqual(SearchCache.max_entries, cache.entries.items.len);
+    try std.testing.expect(cache.getClone(gpa, "k1") == null);
+
+    cache.clear(gpa);
+    try std.testing.expectEqual(@as(usize, 0), cache.entries.items.len);
+}
+
+test "Phase 3: Updates sort+limit, failed-leg warning note, and async news channel" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+
+    var app = try App.init(gpa, io, "");
+    defer app.deinit();
+    app.mode = .updates;
+    app.limit = 2;
+
+    var incoming: std.ArrayList(model.Package) = .empty;
+    try incoming.append(gpa, try model.Package.minimal(gpa, "zlib", "1.3-1", "extra"));
+    try incoming.append(gpa, try model.Package.minimal(gpa, "bash", "5.2-1", "core"));
+    try incoming.append(gpa, try model.Package.minimal(gpa, "alpha", "1.0-1", "aur"));
+    app.applyResultsWithNote(incoming, "", "aur (NetworkError)");
+
+    try std.testing.expectEqual(@as(usize, 2), app.packages.items.len);
+    try std.testing.expectEqualStrings("alpha", app.packages.items[0].name);
+    try std.testing.expectEqualStrings("bash", app.packages.items[1].name);
+    try std.testing.expectEqual(StatusKind.warn, app.status_kind);
+    try std.testing.expect(std.mem.indexOf(u8, app.status.items, "aur (NetworkError) failed") != null);
+
+    // Async news delivery via SearchInbox
+    app.news_gen = 7;
+    app.news_checking = true;
+    app.inbox.news_gen.store(7, .release);
+    app.inbox.setNewsResult(7, try gpa.dupe(u8, "Manual intervention required"));
+    app.pollSearchResults();
+    try std.testing.expect(!app.news_checking);
+    try std.testing.expectEqualStrings("Manual intervention required", app.upgrade_warn.?);
+}
+
+test "Phase 4: mouse hit-testing in comfortable density with offset, UTF-8 palette backspace, Arabic combining width" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+
+    // Arabic tashkeel combining diacritics have display width 0 (3 base letters: ب ح ث)
+    try std.testing.expectEqual(@as(usize, 3), buffer.displayWidth("بَحْثٌ"));
+
+    var app = try App.init(gpa, io, "test");
+    defer app.deinit();
+    var i: usize = 0;
+    while (i < 15) : (i += 1) {
+        var nb: [16]u8 = undefined;
+        const name = std.fmt.bufPrint(&nb, "pkg-{d}", .{i}) catch unreachable;
+        try app.packages.append(gpa, try model.Package.minimal(gpa, name, "1.0-1", "extra"));
+    }
+    app.list_state.select(12);
+    app.focus = .list;
+    app.config.tui.mouse = true;
+
+    // Render at 80x24 (comfortable = 2 rows/item) so list_state.offset updates from 0
+    var buf = try buffer.Buffer.init(gpa, 80, 24);
+    defer buf.deinit(gpa);
+    try ui.draw(gpa, &buf, &app);
+    try std.testing.expect(app.list_state.offset > 0);
+
+    // Clicking row 2 inside results list selects offset + 1 (2 rows per item)
+    const reg = ui.layout.regions(buf.area, app.config.tui.show_tabs, 3, 4, false);
+    const click_y = reg.results.y + 1 + 2; // 2nd visible item (rows 2..3)
+    const expected = app.list_state.offset + 1;
+    app.handleEvent(.{ .mouse = .{ .kind = .left_down, .col = reg.results.x + 5, .row = click_y } }, null);
+    try std.testing.expectEqual(expected, app.list_state.selected().?);
+
+    // UTF-8 palette backspace removes entire Arabic codepoint cleanly
+    app.handleEvent(.{ .key = .{ .code = .{ .char = 'p' }, .modifiers = .{ .ctrl = true } } }, null);
+    app.handleEvent(.{ .key = .{ .code = .{ .char = 'ب' } } }, null);
+    app.handleEvent(.{ .key = .{ .code = .{ .char = 'ح' } } }, null);
+    app.handleEvent(.{ .key = .{ .code = .backspace } }, null);
+    try std.testing.expectEqualStrings("ب", app.popup.command_palette.query.items);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(app.popup.command_palette.query.items));
+}

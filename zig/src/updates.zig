@@ -29,6 +29,7 @@ pub const PkgUpdate = struct {
 pub fn deinitUpdates(allocator: std.mem.Allocator, list: *std.ArrayList(PkgUpdate)) void {
     for (list.items) |*u| u.deinit(allocator);
     list.deinit(allocator);
+    list.* = .empty;
 }
 
 pub const AurUpdateReport = struct {

@@ -33,12 +33,63 @@ pub const SortCycle = enum(u8) {
     }
 };
 
-fn containsCi(haystack: []const u8, needle: []const u8) bool {
+fn foldCodepoint(cp: u21) u21 {
+    if (cp >= 'A' and cp <= 'Z') return cp + 32;
+    // Latin-1 Supplement uppercase (À-Ö, Ø-Þ)
+    if ((cp >= 0x00C0 and cp <= 0x00D6) or (cp >= 0x00D8 and cp <= 0x00DE)) return cp + 32;
+    // Cyrillic uppercase (А-Я)
+    if (cp >= 0x0410 and cp <= 0x042F) return cp + 32;
+    // Greek uppercase (Α-Ρ, Σ-Ω)
+    if ((cp >= 0x0391 and cp <= 0x03A1) or (cp >= 0x03A3 and cp <= 0x03A9)) return cp + 32;
+    return cp;
+}
+
+pub fn containsCi(haystack: []const u8, needle: []const u8) bool {
     if (needle.len == 0) return true;
-    if (needle.len > haystack.len) return false;
-    var i: usize = 0;
-    while (i + needle.len <= haystack.len) : (i += 1) {
-        if (std.ascii.eqlIgnoreCase(haystack[i .. i + needle.len], needle)) return true;
+    // Fast ASCII path when needle is pure ASCII
+    var ascii_needle = true;
+    for (needle) |b| {
+        if (b >= 0x80) {
+            ascii_needle = false;
+            break;
+        }
+    }
+    if (ascii_needle) {
+        if (needle.len > haystack.len) return false;
+        var i: usize = 0;
+        while (i + needle.len <= haystack.len) : (i += 1) {
+            if (std.ascii.eqlIgnoreCase(haystack[i .. i + needle.len], needle)) return true;
+        }
+        return false;
+    }
+
+    // UTF-8 codepoint case-folding path (Latin-1/Cyrillic/Greek/CJK/Arabic)
+    var n_cps: [128]u21 = undefined;
+    var n_len: usize = 0;
+    const n_view = std.unicode.Utf8View.init(needle) catch return std.mem.indexOf(u8, haystack, needle) != null;
+    var n_it = n_view.iterator();
+    while (n_it.nextCodepoint()) |cp| {
+        if (n_len >= n_cps.len) return std.mem.indexOf(u8, haystack, needle) != null;
+        n_cps[n_len] = foldCodepoint(cp);
+        n_len += 1;
+    }
+    if (n_len == 0) return true;
+
+    const h_view = std.unicode.Utf8View.init(haystack) catch return std.mem.indexOf(u8, haystack, needle) != null;
+    var h_it = h_view.iterator();
+    var pos: usize = 0;
+    while (h_it.nextCodepointSlice()) |slice| {
+        const first_cp = foldCodepoint(std.unicode.utf8Decode(slice) catch 0);
+        if (first_cp == n_cps[0]) {
+            var sub_it = (std.unicode.Utf8View.init(haystack[pos..]) catch break).iterator();
+            var k: usize = 0;
+            while (k < n_len) : (k += 1) {
+                const hcp = sub_it.nextCodepoint() orelse break;
+                if (foldCodepoint(hcp) != n_cps[k]) break;
+            }
+            if (k == n_len) return true;
+        }
+        pos += slice.len;
     }
     return false;
 }
@@ -71,8 +122,8 @@ fn lessThan(ctx: SortCtx, l: usize, r: usize) bool {
             break :blk cmpAsciiLower(a.name, b.name) == .lt;
         },
         .version_desc => blk: {
-            var buf_a: [128]u8 = undefined;
-            var buf_b: [128]u8 = undefined;
+            var buf_a: [512]u8 = undefined;
+            var buf_b: [512]u8 = undefined;
             const vc: c_int = if (a.version.len < buf_a.len and b.version.len < buf_b.len) vblk: {
                 @memcpy(buf_a[0..a.version.len], a.version);
                 buf_a[a.version.len] = 0;
@@ -142,4 +193,9 @@ test "computeViewIndices filters and sorts without mutating source packages" {
     var filtered = try computeViewIndices(gpa, &pkgs, "AU", .arrival);
     defer filtered.deinit(gpa);
     try std.testing.expectEqualSlices(usize, &.{2}, filtered.items);
+
+    // Phase 3: Unicode case-folding (Latin-1 / Cyrillic) & CJK/Arabic match
+    try std.testing.expect(containsCi("Über-tool", "über"));
+    try std.testing.expect(containsCi("Пакет-1", "пакет"));
+    try std.testing.expect(containsCi("حزمة-اختبار", "اختبار"));
 }
