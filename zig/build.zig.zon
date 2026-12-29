@@ -1,0 +1,13 @@
+.{
+    .name = .pakmap,
+    .version = "0.13.1",
+    .fingerprint = 0x9e79f134d157b2d7,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "c",
+        "src",
+    },
+}
