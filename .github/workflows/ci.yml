@@ -101,7 +101,7 @@ jobs:
           ./zig-out/bin/pakmap-zig --version
 
   gui:
-    name: GUI (frontend · E2E/axe · pure-zig-webui smoke)
+    name: GUI (frontend · E2E/axe · native WebKit2GTK smoke)
     needs: changes
     if: needs.changes.outputs.gui == 'true'
     runs-on: ubuntu-latest
@@ -113,7 +113,7 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel zig pcre2 git pkgconf pacman nodejs npm chromium ttf-dejavu
+          pacman -S --noconfirm --needed base-devel zig pcre2 git pkgconf pacman nodejs npm webkit2gtk-4.1 gtk3 xorg-server-xvfb ttf-dejavu
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory '*'
 
@@ -152,12 +152,13 @@ jobs:
           pnpm --dir gui exec playwright install chromium
           pnpm --dir gui exec playwright test
 
-      - name: Build pure-zig-webui binary & headless boot smoke
+      - name: Build native WebKit2GTK binary & headless boot smoke
         run: |
           (cd zig && zig fmt --check . && zig build -Dgui=true -Doptimize=ReleaseSmall -Dcpu=baseline)
           ls -lh zig/zig-out/bin/pakmap-gui
           ./zig/zig-out/bin/pakmap-gui --version
-          PAKMAP_SKIP_LIVE=1 PAKMAP_GUI_SMOKE_MS=15000 ./zig/zig-out/bin/pakmap-gui
+          PAKMAP_SKIP_LIVE=1 PAKMAP_GUI_PROFILE=1 PAKMAP_GUI_SMOKE_MS=15000 xvfb-run -a ./zig/zig-out/bin/pakmap-gui
+          (cd zig && zig build -Dgui=true -Dgui-backend=webui -Doptimize=ReleaseSmall -Dcpu=baseline)
 
   landing:
     name: Landing (sync-version · lint · typecheck · build)

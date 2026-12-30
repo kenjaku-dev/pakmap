@@ -1,10 +1,13 @@
-//! Standalone `pakmap-gui` binary entry point (Pure Zig `0.17.1` + `webui-dev/pure-zig-webui`).
+//! Standalone `pakmap-gui` binary entry point (Pure Zig `0.17.1` + native WebKit2GTK 4.1
+//! or optional `-Dgui-backend=webui` fallback via `webui-dev/pure-zig-webui`).
 //! Embeds the built `gui/dist/` React frontend and executes every backend operation directly
 //! on pakmap's native Zig core (`libalpm`, `libpcre2-8`, AUR, Flatpak, AppImage, 79-key settings).
 const std = @import("std");
 const linux = std.os.linux;
 const version = @import("version.zig");
-const host = @import("gui/host.zig");
+const gui_opts = @import("gui_build_options");
+const host = if (gui_opts.use_webkit) @import("gui/webkit_host.zig") else @import("gui/host.zig");
+const backend_label = if (gui_opts.use_webkit) "WebKit2GTK 4.1" else "pure-zig-webui";
 
 fn writeStdout(msg: []const u8) void {
     var off: usize = 0;
@@ -34,11 +37,13 @@ pub fn main(init: std.process.Init) !void {
         }
         if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
             writeStdout(
-                "pakmap-gui " ++ version.pakmap_version ++ " — Native Zig + pure-zig-webui desktop frontend for pakmap\n\n" ++
+                "pakmap-gui " ++ version.pakmap_version ++ " — Native Zig + " ++ backend_label ++ " desktop frontend for pakmap\n\n" ++
                     "Usage:\n" ++
                     "  pakmap-gui [--config <path>] [--version] [--help]\n\n" ++
                     "Environment:\n" ++
                     "  PAKMAP_GUI_DEV_URL=<url>     Connect to a running Vite dev server instead of embedded assets\n" ++
+                    "  PAKMAP_GUI_PROFILE=1         Log millisecond boot stage timings to stderr\n" ++
+                    "  PAKMAP_GUI_DEVTOOLS=1        Enable WebKit Inspector (WebKit backend)\n" ++
                     "  PAKMAP_GUI_SMOKE_MS=<ms>     Headless boot-smoke timeout (exit 0=ok, 3=no-ipc, 4=over-budget)\n" ++
                     "  PAKMAP_GUI_FPBUDGET_MS=<ms>  Max first-IPC budget in ms for smoke mode\n",
             );

@@ -1,6 +1,7 @@
-// Real IPC gateway over `webui-dev/pure-zig-webui` (`pakmap-gui` Zig backend).
-// Talks to Zig through `window.webui.call("pakmap_rpc", json)` and receives
-// streamed search/operation/tray pushes via `window.__PAKMAP_PUSH__`.
+// Real IPC gateway supporting BOTH native in-process WebKit2GTK 4.1
+// (`window.webkit.messageHandlers.pakmap_rpc` + `window.__PAKMAP_REPLY__`) and
+// `webui-dev/pure-zig-webui` (`window.webui.call("pakmap_rpc", json)`).
+// Receives streamed search/operation/tray/maintenance pushes via `window.__PAKMAP_PUSH__`.
 import type {
   AppImageEntry,
   ConfigFlags,
@@ -26,6 +27,16 @@ interface WebUiBridge {
   call: (name: string, ...args: unknown[]) => Promise<string>;
 }
 
+interface WebKitMessageHandler {
+  postMessage: (payload: string) => void;
+}
+
+interface WebKitNamespace {
+  messageHandlers?: {
+    pakmap_rpc?: WebKitMessageHandler;
+  };
+}
+
 export interface BootSnapshot extends ConfigSummary {
   readonly: boolean;
 }
@@ -33,6 +44,8 @@ export interface BootSnapshot extends ConfigSummary {
 declare global {
   interface Window {
     webui?: WebUiBridge;
+    webkit?: WebKitNamespace;
+    __PAKMAP_REPLY__?: (id: number, rawJson: string) => void;
     __PAKMAP_PUSH__?: (eventName: string, payload: unknown) => void;
     __PAKMAP_BOOT__?: Partial<BootSnapshot>;
   }
@@ -69,8 +82,21 @@ const earlyOpMessages = new Map<number, OpMessage[]>();
 const trayListeners = new Set<() => void>();
 const maintenanceListeners = new Set<(note: string) => void>();
 
+// Pending request table for the native WebKit2GTK message handler bridge.
+let nextWebKitReqId = 1;
+const pendingWebKitReplies = new Map<
+  number,
+  { resolve: (raw: string) => void; reject: (err: unknown) => void }
+>();
+
 function installPushDispatcher(): void {
   if (typeof window === "undefined") return;
+  window.__PAKMAP_REPLY__ = (id: number, rawJson: string) => {
+    const entry = pendingWebKitReplies.get(id);
+    if (!entry) return;
+    pendingWebKitReplies.delete(id);
+    entry.resolve(rawJson);
+  };
   window.__PAKMAP_PUSH__ = (eventName: string, payload: unknown) => {
     if (eventName === "search_stage" && payload && typeof payload === "object") {
       const ev = payload as SearchEvent;
@@ -113,34 +139,66 @@ function installPushDispatcher(): void {
 
 installPushDispatcher();
 
-async function waitForBridge(timeoutMs = 8000): Promise<WebUiBridge> {
-  if (typeof window !== "undefined" && !window.__PAKMAP_PUSH__) {
+type ResolvedBridge =
+  | { kind: "webkit"; handler: WebKitMessageHandler }
+  | { kind: "webui"; webui: WebUiBridge };
+
+function detectBridgeNow(): ResolvedBridge | null {
+  if (typeof window === "undefined") return null;
+  const wk = window.webkit?.messageHandlers?.pakmap_rpc;
+  if (wk && typeof wk.postMessage === "function") {
+    return { kind: "webkit", handler: wk };
+  }
+  const w = window.webui;
+  if (w && typeof w.call === "function") {
+    if (typeof w.isConnected !== "function" || w.isConnected()) {
+      return { kind: "webui", webui: w };
+    }
+  }
+  return null;
+}
+
+async function waitForBridge(timeoutMs = 8000): Promise<ResolvedBridge> {
+  if (typeof window !== "undefined" && (!window.__PAKMAP_PUSH__ || !window.__PAKMAP_REPLY__)) {
     installPushDispatcher();
   }
+  const immediate = detectBridgeNow();
+  if (immediate) return immediate;
+
   const deadline = Date.now() + timeoutMs;
   let tickMs = 2;
   while (Date.now() < deadline) {
-    const w = typeof window !== "undefined" ? window.webui : undefined;
-    if (w && typeof w.call === "function") {
-      if (typeof w.isConnected !== "function" || w.isConnected()) {
-        return w;
-      }
-    }
+    const found = detectBridgeNow();
+    if (found) return found;
     await new Promise((r) => setTimeout(r, tickMs));
     tickMs = Math.min(15, tickMs * 2);
   }
   const w = typeof window !== "undefined" ? window.webui : undefined;
-  if (w && typeof w.call === "function") return w;
+  if (w && typeof w.call === "function") return { kind: "webui", webui: w };
   throw normalizeGuiError({
     code: "bridge_unavailable",
-    message: "Zig WebUI bridge did not connect in time",
-    hint: "Restart pakmap-gui or check local loopback connectivity",
+    message: "Zig desktop bridge did not connect in time",
+    hint: "Restart pakmap-gui or check local desktop host connectivity",
   });
 }
 
 async function rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   const bridge = await waitForBridge();
-  const raw = await bridge.call("pakmap_rpc", JSON.stringify({ method, params }));
+  let raw: string;
+  if (bridge.kind === "webkit") {
+    const id = nextWebKitReqId++;
+    raw = await new Promise<string>((resolve, reject) => {
+      pendingWebKitReplies.set(id, { resolve, reject });
+      try {
+        bridge.handler.postMessage(JSON.stringify({ id, method, params }));
+      } catch (e) {
+        pendingWebKitReplies.delete(id);
+        reject(e);
+      }
+    });
+  } else {
+    raw = await bridge.webui.call("pakmap_rpc", JSON.stringify({ method, params }));
+  }
   let env: RpcEnvelope<T>;
   try {
     env = JSON.parse(raw) as RpcEnvelope<T>;

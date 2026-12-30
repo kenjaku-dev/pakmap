@@ -228,8 +228,8 @@ export default function App() {
     };
     const idleId =
       typeof window.requestIdleCallback === "function"
-        ? window.requestIdleCallback(preload, { timeout: 1800 })
-        : window.setTimeout(preload, 900);
+        ? window.requestIdleCallback(preload, { timeout: 3200 })
+        : window.setTimeout(preload, 2400);
     return () => {
       live = false;
       unlistenMaint();
@@ -281,8 +281,8 @@ export default function App() {
   useEffect(() => setSelection(null), [search.state.generation]);
 
   const rows = useMemo(
-    () => flattenRows(deferredSearchState, sort, collapsed),
-    [deferredSearchState, sort, collapsed],
+    () => flattenRows(search.state, sort, collapsed),
+    [search.state, sort, collapsed],
   );
 
   const picked = useMemo<Selection | null>(() => {

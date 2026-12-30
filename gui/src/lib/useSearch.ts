@@ -26,7 +26,7 @@ export interface UseSearch {
   toggle: (k: "use_regex" | "installed_only" | "orphans_only") => void;
   /** v0.13: browse local installed or orphan packages directly (empty query allowed) */
   browseLocal: (kind: "installed" | "orphans") => void;
-  run: (immediate?: boolean) => void;
+  run: (overrideQuery?: string) => void;
   /** clear query + detail + tear streaming legs down */
   clear: () => void;
   summary: ConfigSummary | null;
@@ -47,6 +47,7 @@ export function useSearch(): UseSearch {
   // run identity chain + "which run is current" latch
   const nextIdentity = useRef(1);
   const pending = useRef(false);
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     // On initial mount, if the Zig host already injected window.__PAKMAP_BOOT__,
@@ -82,7 +83,6 @@ export function useSearch(): UseSearch {
   const execute = useCallback(
     (q: string, f: SearchFilters) => {
       const identity = nextIdentity.current++;
-      pending.current = true;
       const carried = f.installed_only || f.orphans_only;
       dispatch({
         type: "start",
@@ -112,20 +112,36 @@ export function useSearch(): UseSearch {
 
   // Debounced auto-run — debounce semantics from config, clamped lib-side.
   useEffect(() => {
-    if (!pending.current) return; // first render: nothing typed yet
+    if (!pending.current) return; // first render or already submitted via Enter
     const deb = Math.max(50, summary?.debounce_ms ?? 400);
     const t = setTimeout(() => {
+      debounceTimer.current = null;
+      pending.current = false;
       const q = queryRef.current.trim();
       const f = filtersRef.current;
       const localOnly = f.installed_only || f.orphans_only;
       if (q === "" && !localOnly) return; // empty remote query stays inert
       triggerRef.current(q, f);
     }, deb);
-    return () => clearTimeout(t);
+    debounceTimer.current = t;
+    return () => {
+      clearTimeout(t);
+      if (debounceTimer.current === t) debounceTimer.current = null;
+    };
   }, [query, filters, summary?.debounce_ms]);
 
-  const run = useCallback(() => {
-    const q = queryRef.current.trim();
+  const run = useCallback((overrideQuery?: string) => {
+    if (debounceTimer.current !== null) {
+      clearTimeout(debounceTimer.current);
+      debounceTimer.current = null;
+    }
+    pending.current = false;
+    const raw = typeof overrideQuery === "string" ? overrideQuery : queryRef.current;
+    if (typeof overrideQuery === "string" && overrideQuery !== queryRef.current) {
+      queryRef.current = overrideQuery;
+      setQuery(overrideQuery);
+    }
+    const q = raw.trim();
     const f = filtersRef.current;
     if (q === "" && !f.installed_only && !f.orphans_only) return;
     triggerRef.current(q, f);
@@ -167,13 +183,15 @@ export function useSearch(): UseSearch {
     triggerRef.current("", next);
   }, []);
 
+  const updateQuery = useCallback((q: string) => {
+    pending.current = true;
+    setQuery(q);
+  }, []);
+
   return {
     state,
     query,
-    setQuery: (q: string) => {
-      pending.current = true;
-      setQuery(q);
-    },
+    setQuery: updateQuery,
     filters,
     setSource,
     toggle,

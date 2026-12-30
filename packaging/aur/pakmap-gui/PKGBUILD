@@ -5,15 +5,13 @@
 pkgname=pakmap-gui
 pkgver=2.3.0
 pkgrel=1
-pkgdesc="Desktop package explorer for Arch — search pacman repos, the AUR and Flatpak (Zig + pure-zig-webui GUI)"
+pkgdesc="Desktop package explorer for Arch — search pacman repos, the AUR and Flatpak (Pure Zig + WebKit2GTK 4.1 GUI)"
 arch=('x86_64')
 url="https://github.com/kenjaku-dev/pakmap"
 license=('MIT')
-depends=('pacman' 'pcre2' 'polkit' 'git' 'pacman-contrib')
+depends=('pacman' 'pcre2' 'polkit' 'git' 'pacman-contrib' 'webkit2gtk-4.1' 'gtk3')
 makedepends=('zig' 'nodejs' 'pnpm')
 optdepends=(
-  'chromium: recommended app-mode desktop window'
-  'firefox: alternative app-mode desktop window'
   'flatpak: Flatpak source search, updates and install/remove'
 )
 provides=('pakmap-gui')

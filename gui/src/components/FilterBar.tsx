@@ -1,6 +1,7 @@
 // FilterBar — segmented source control + toggle chips + sort order selector.
 // Keyboard-reachable (Tab), aria-pressed state, crisp spacing and contrast.
 import { ArrowUpDown } from "lucide-react";
+import { memo } from "react";
 import type { SearchFilters, SourceChoice } from "../types";
 import { SORT_ORDERS, type SortOrder } from "../state/searchReducer";
 
@@ -49,7 +50,7 @@ function Chip({
   );
 }
 
-export function FilterBar({
+export const FilterBar = memo(function FilterBar({
   filters,
   sort,
   flatpakAvailable,
@@ -144,4 +145,4 @@ export function FilterBar({
       </div>
     </div>
   );
-}
+});

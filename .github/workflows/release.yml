@@ -24,7 +24,7 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel zig pcre2 git pkgconf pacman python nodejs appstream desktop-file-utils
+          pacman -S --noconfirm --needed base-devel zig pcre2 git pkgconf pacman python nodejs appstream desktop-file-utils webkit2gtk-4.1 gtk3 xorg-server-xvfb ttf-dejavu
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory '*'
 
@@ -77,7 +77,7 @@ jobs:
           npm install -g "$PKG_MGR"
           pnpm --version
 
-      - name: Build GUI release binary (Pure Zig + pure-zig-webui)
+      - name: Build GUI release binary (Pure Zig + native WebKit2GTK 4.1)
         id: guibuild
         run: |
           set -e
@@ -87,13 +87,12 @@ jobs:
           (cd zig && zig build -Dgui=true -Doptimize=ReleaseSmall -Dcpu=baseline)
           SIZE="$(stat -c%s zig/zig-out/bin/pakmap-gui)"
           LIMIT=4000000
-          echo "GUI binary size gate (pure-zig-webui): $SIZE / $LIMIT bytes"
+          echo "GUI binary size gate (native WebKit2GTK 4.1): $SIZE / $LIMIT bytes"
           if [ "$SIZE" -gt "$LIMIT" ]; then
             echo "::error::pakmap-gui is $SIZE bytes — above the 4.0M ceiling ($LIMIT)."
             exit 1
           fi
-          pacman -S --noconfirm --needed chromium ttf-dejavu
-          PAKMAP_SKIP_LIVE=1 PAKMAP_GUI_SMOKE_MS=15000 PAKMAP_GUI_FPBUDGET_MS=8000 ./zig/zig-out/bin/pakmap-gui
+          PAKMAP_SKIP_LIVE=1 PAKMAP_GUI_PROFILE=1 PAKMAP_GUI_SMOKE_MS=15000 PAKMAP_GUI_FPBUDGET_MS=4000 xvfb-run -a ./zig/zig-out/bin/pakmap-gui
           VERSION="${{ steps.build.outputs.version }}"
           STAGE="${RUNNER_TEMP}/pakmap-gui-usr"
           mkdir -p "$STAGE/usr/bin" \

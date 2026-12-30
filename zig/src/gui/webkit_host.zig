@@ -1,0 +1,554 @@
+//! Native in-process WebKit2GTK 4.1 desktop host for `pakmap-gui`.
+//! Eliminates external Chromium process spawn, TCP/WebSocket loopback setup, and
+//! browser profile bloat — delivering sub-300ms native Linux cold startup while
+//! keeping a tiny (~1.5 MB) Pure Zig binary with zero Rust/Tauri dependencies.
+//!
+//! Assets are served zero-copy from static `@embedFile` slices over the custom
+//! `pakmap://app/` URI scheme (registered as secure + CORS-enabled). Frontend RPC
+//! messages arrive via `window.webkit.messageHandlers.pakmap_rpc.postMessage(json)`,
+//! dispatch concurrently on Zig worker threads into `gui/service.zig`, and deliver
+//! replies/pushes back onto the GTK main thread via `g_idle_add` +
+//! `webkit_web_view_evaluate_javascript`.
+const std = @import("std");
+const Io = std.Io;
+const gui_assets = @import("gui_assets");
+const service = @import("service.zig");
+
+// ---- Minimal C ABI bindings for GTK3 / GLib / WebKit2GTK 4.1 ----------------
+
+const GdkRGBA = extern struct {
+    red: f64,
+    green: f64,
+    blue: f64,
+    alpha: f64,
+};
+
+const GtkWidget = opaque {};
+const GtkWindow = opaque {};
+const GtkContainer = opaque {};
+const GInputStream = opaque {};
+const GError = opaque {};
+const WebKitWebContext = opaque {};
+const WebKitSecurityManager = opaque {};
+const WebKitUserContentManager = opaque {};
+const WebKitWebView = opaque {};
+const WebKitSettings = opaque {};
+const WebKitURISchemeRequest = opaque {};
+const WebKitJavascriptResult = opaque {};
+const JSCValue = opaque {};
+
+const GSourceFunc = *const fn (?*anyopaque) callconv(.c) c_int;
+const GDestroyNotify = *const fn (?*anyopaque) callconv(.c) void;
+const WebKitURISchemeRequestCallback = *const fn (*WebKitURISchemeRequest, ?*anyopaque) callconv(.c) void;
+
+extern "c" fn gtk_init_check(argc: ?*c_int, argv: ?*[*][*:0]u8) c_int;
+extern "c" fn gtk_window_new(window_type: c_int) *GtkWidget;
+extern "c" fn gtk_window_set_title(window: *GtkWindow, title: [*:0]const u8) void;
+extern "c" fn gtk_window_set_default_size(window: *GtkWindow, width: c_int, height: c_int) void;
+extern "c" fn gtk_window_set_position(window: *GtkWindow, position: c_int) void;
+extern "c" fn gtk_window_set_icon_from_file(window: *GtkWindow, filename: [*:0]const u8, err: ?*?*GError) c_int;
+extern "c" fn gtk_container_add(container: *GtkContainer, widget: *GtkWidget) void;
+extern "c" fn gtk_widget_show_all(widget: *GtkWidget) void;
+extern "c" fn gtk_main() void;
+extern "c" fn gtk_main_quit() void;
+
+extern "c" fn g_signal_connect_data(
+    instance: *anyopaque,
+    detailed_signal: [*:0]const u8,
+    c_handler: *const anyopaque,
+    data: ?*anyopaque,
+    destroy_data: ?*const anyopaque,
+    connect_flags: c_uint,
+) c_ulong;
+extern "c" fn g_idle_add(function: GSourceFunc, data: ?*anyopaque) c_uint;
+extern "c" fn g_timeout_add(interval: c_uint, function: GSourceFunc, data: ?*anyopaque) c_uint;
+extern "c" fn g_memory_input_stream_new_from_data(data: *const anyopaque, len: isize, destroy: ?GDestroyNotify) *GInputStream;
+extern "c" fn g_object_unref(object: *anyopaque) void;
+extern "c" fn g_free(mem: ?*anyopaque) void;
+extern "c" fn g_error_free(err: *GError) void;
+
+extern "c" fn webkit_web_context_get_default() *WebKitWebContext;
+extern "c" fn webkit_web_context_get_security_manager(context: *WebKitWebContext) *WebKitSecurityManager;
+extern "c" fn webkit_security_manager_register_uri_scheme_as_secure(sm: *WebKitSecurityManager, scheme: [*:0]const u8) void;
+extern "c" fn webkit_security_manager_register_uri_scheme_as_cors_enabled(sm: *WebKitSecurityManager, scheme: [*:0]const u8) void;
+extern "c" fn webkit_web_context_register_uri_scheme(
+    context: *WebKitWebContext,
+    scheme: [*:0]const u8,
+    callback: WebKitURISchemeRequestCallback,
+    user_data: ?*anyopaque,
+    user_data_destroy_func: ?GDestroyNotify,
+) void;
+extern "c" fn webkit_uri_scheme_request_get_path(request: *WebKitURISchemeRequest) ?[*:0]const u8;
+extern "c" fn webkit_uri_scheme_request_finish(
+    request: *WebKitURISchemeRequest,
+    stream: *GInputStream,
+    stream_length: i64,
+    content_type: ?[*:0]const u8,
+) void;
+extern "c" fn webkit_user_content_manager_new() *WebKitUserContentManager;
+extern "c" fn webkit_user_content_manager_register_script_message_handler(
+    manager: *WebKitUserContentManager,
+    name: [*:0]const u8,
+) c_int;
+extern "c" fn webkit_web_view_new_with_user_content_manager(manager: *WebKitUserContentManager) *GtkWidget;
+extern "c" fn webkit_web_view_load_uri(web_view: *WebKitWebView, uri: [*:0]const u8) void;
+extern "c" fn webkit_web_view_set_background_color(web_view: *WebKitWebView, rgba: *const GdkRGBA) void;
+extern "c" fn webkit_web_view_get_settings(web_view: *WebKitWebView) *WebKitSettings;
+extern "c" fn webkit_settings_set_enable_developer_extras(settings: *WebKitSettings, enabled: c_int) void;
+extern "c" fn webkit_web_view_evaluate_javascript(
+    web_view: *WebKitWebView,
+    script: [*]const u8,
+    length: isize,
+    world_name: ?[*:0]const u8,
+    source_uri: ?[*:0]const u8,
+    cancellable: ?*anyopaque,
+    callback: ?*const anyopaque,
+    user_data: ?*anyopaque,
+) void;
+extern "c" fn webkit_javascript_result_get_js_value(js_result: *WebKitJavascriptResult) ?*JSCValue;
+extern "c" fn jsc_value_to_string(value: *JSCValue) ?[*:0]u8;
+
+const GTK_WINDOW_TOPLEVEL: c_int = 0;
+const GTK_WIN_POS_CENTER: c_int = 1;
+
+// ---- Wire protocol & host context ------------------------------------------
+
+const WebKitRpcCall = struct {
+    id: u64,
+    method: []const u8,
+    params: ?service.RpcParams = null,
+};
+
+const IdleScriptTask = struct {
+    host: *HostCtx,
+    script: []u8,
+};
+
+const RpcWorkerArgs = struct {
+    host: *HostCtx,
+    raw_json: []u8,
+
+    fn run(self: *RpcWorkerArgs) void {
+        const host = self.host;
+        const a = host.allocator;
+        defer {
+            a.free(self.raw_json);
+            a.destroy(self);
+            _ = host.pending_workers.fetchSub(1, .acq_rel);
+        }
+
+        const parsed = std.json.parseFromSlice(WebKitRpcCall, a, self.raw_json, .{ .ignore_unknown_fields = true }) catch {
+            return;
+        };
+        defer parsed.deinit();
+
+        const req_id = parsed.value.id;
+        const method = parsed.value.method;
+
+        if (std.mem.eql(u8, method, "get_config_flags") and !host.smoke_ipc_seen.load(.acquire)) {
+            const now_ns = Io.Clock.awake.now(host.io).nanoseconds;
+            const elapsed_ms: u64 = if (now_ns > host.boot_ns)
+                @intCast(@divTrunc(now_ns - host.boot_ns, std.time.ns_per_ms))
+            else
+                0;
+            host.smoke_first_ipc_ms.store(elapsed_ms, .release);
+            host.smoke_ipc_seen.store(true, .release);
+            host.logStage("first IPC (get_config_flags)");
+        }
+
+        const emitter: service.EventEmitter = .{ .emit = HostCtx.emitPush, .ctx = host };
+        const reply_json = service.dispatch(
+            a,
+            host.state,
+            method,
+            parsed.value.params orelse service.RpcParams{},
+            emitter,
+        ) catch |e| blk: {
+            break :blk service.makeErrJson(a, "internal", @errorName(e), null) catch return;
+        };
+        defer a.free(reply_json);
+
+        // Pass reply JSON as a JS string literal to match the same parse path as webui.call.
+        const script = std.fmt.allocPrint(
+            a,
+            "window.__PAKMAP_REPLY__&&window.__PAKMAP_REPLY__({d},{f});",
+            .{ req_id, std.json.fmt(reply_json, .{}) },
+        ) catch return;
+        host.enqueueScript(script);
+    }
+};
+
+const HostCtx = struct {
+    allocator: std.mem.Allocator,
+    io: Io,
+    state: *service.GuiState,
+    webview: ?*WebKitWebView = null,
+    rendered_index_html: ?[]u8 = null,
+    boot_ns: i128,
+    profile_enabled: bool = false,
+    first_html_logged: std.atomic.Value(bool) = .init(false),
+    smoke_ms: ?u64 = null,
+    fp_budget_ms: ?u64 = null,
+    smoke_ipc_seen: std.atomic.Value(bool) = .init(false),
+    smoke_ipc_seen_at_ms: u64 = 0,
+    smoke_first_ipc_ms: std.atomic.Value(u64) = .init(0),
+    smoke_exit_code: std.atomic.Value(u8) = .init(0),
+    closing: std.atomic.Value(bool) = .init(false),
+    pending_workers: std.atomic.Value(usize) = .init(0),
+
+    fn logStage(self: *const HostCtx, stage: []const u8) void {
+        if (!self.profile_enabled) return;
+        const now_ns = Io.Clock.awake.now(self.io).nanoseconds;
+        const ms: u64 = if (now_ns > self.boot_ns)
+            @intCast(@divTrunc(now_ns - self.boot_ns, std.time.ns_per_ms))
+        else
+            0;
+        std.log.info("[pakmap-gui:profile] +{d}ms {s}", .{ ms, stage });
+    }
+
+    fn deinit(self: *HostCtx) void {
+        if (self.rendered_index_html) |h| self.allocator.free(h);
+    }
+
+    /// Schedule JS execution on the GTK main thread; takes ownership of `script`.
+    fn enqueueScript(self: *HostCtx, script: []u8) void {
+        if (self.closing.load(.acquire)) {
+            self.allocator.free(script);
+            return;
+        }
+        const task = self.allocator.create(IdleScriptTask) catch {
+            self.allocator.free(script);
+            return;
+        };
+        task.* = .{ .host = self, .script = script };
+        _ = g_idle_add(runIdleScript, task);
+    }
+
+    fn emitPush(raw_ctx: ?*anyopaque, event_name: []const u8, payload_json: []const u8) void {
+        const self: *HostCtx = @ptrCast(@alignCast(raw_ctx.?));
+        if (self.closing.load(.acquire)) return;
+        const script = std.fmt.allocPrint(
+            self.allocator,
+            "window.__PAKMAP_PUSH__&&window.__PAKMAP_PUSH__({f},{s});",
+            .{ std.json.fmt(event_name, .{}), payload_json },
+        ) catch return;
+        self.enqueueScript(script);
+    }
+};
+
+fn runIdleScript(raw: ?*anyopaque) callconv(.c) c_int {
+    const task: *IdleScriptTask = @ptrCast(@alignCast(raw orelse return 0));
+    const host = task.host;
+    defer {
+        host.allocator.free(task.script);
+        host.allocator.destroy(task);
+    }
+    if (!host.closing.load(.acquire)) {
+        if (host.webview) |wv| {
+            webkit_web_view_evaluate_javascript(
+                wv,
+                task.script.ptr,
+                @intCast(task.script.len),
+                null,
+                null,
+                null,
+                null,
+                null,
+            );
+        }
+    }
+    return 0; // G_SOURCE_REMOVE
+}
+
+fn findAsset(path: []const u8) ?gui_assets.Asset {
+    const clean = if (path.len == 0 or std.mem.eql(u8, path, "/")) "index.html" else blk: {
+        break :blk if (path[0] == '/') path[1..] else path;
+    };
+    for (gui_assets.files) |asset| {
+        if (std.mem.eql(u8, asset.path, clean)) return asset;
+    }
+    return null;
+}
+
+/// Pre-render `index.html` ONCE at boot for WebKitGTK `pakmap://app/`:
+/// strips Vite's `crossorigin` attribute (same-origin custom scheme) and injects
+/// `window.__PAKMAP_THEME_OVERRIDE` + `window.__PAKMAP_BOOT__` directly in `<head>`.
+fn prebuildIndexHtml(
+    allocator: std.mem.Allocator,
+    theme_override: ?[]const u8,
+    boot_json: []const u8,
+) !?[]u8 {
+    const asset = findAsset("index.html") orelse return null;
+
+    const html_owned = try std.mem.replaceOwned(
+        u8,
+        allocator,
+        asset.bytes,
+        " crossorigin ",
+        " ",
+    );
+    defer allocator.free(html_owned);
+
+    const head_open_idx = std.mem.indexOf(u8, html_owned, "<head>");
+    const head_close_idx = std.mem.indexOf(u8, html_owned, "</head>");
+    if (head_open_idx == null or head_close_idx == null or head_open_idx.? >= head_close_idx.?) {
+        return try allocator.dupe(u8, html_owned);
+    }
+
+    const after_head = head_open_idx.? + "<head>".len;
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    errdefer out.deinit();
+
+    try out.writer.writeAll(html_owned[0..after_head]);
+    try out.writer.writeAll("<script>");
+    if (theme_override) |ov| {
+        try out.writer.print("window.__PAKMAP_THEME_OVERRIDE={f};", .{std.json.fmt(ov, .{})});
+    }
+    try out.writer.print("window.__PAKMAP_BOOT__={s};</script>", .{boot_json});
+    try out.writer.writeAll(html_owned[after_head..]);
+    return try out.toOwnedSlice();
+}
+
+fn onUriSchemeRequest(request: *WebKitURISchemeRequest, user_data: ?*anyopaque) callconv(.c) void {
+    const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return));
+    const raw_path = if (webkit_uri_scheme_request_get_path(request)) |p| std.mem.span(p) else "/";
+    const asset = findAsset(raw_path) orelse findAsset("index.html") orelse return;
+
+    const bytes: []const u8 = if (std.mem.eql(u8, asset.path, "index.html")) blk: {
+        if (!host.first_html_logged.swap(true, .acq_rel)) {
+            host.logStage("index.html served (pakmap://)");
+        }
+        break :blk host.rendered_index_html orelse asset.bytes;
+    } else asset.bytes;
+
+    const mime_z = host.allocator.dupeSentinel(u8, asset.mime, 0) catch return;
+    defer host.allocator.free(mime_z);
+
+    // Zero-copy stream: static `@embedFile` slices & `rendered_index_html` outlive gtk_main().
+    const stream = g_memory_input_stream_new_from_data(bytes.ptr, @intCast(bytes.len), null);
+    defer g_object_unref(stream);
+    webkit_uri_scheme_request_finish(request, stream, @intCast(bytes.len), mime_z.ptr);
+}
+
+fn onScriptMessage(
+    _: *WebKitUserContentManager,
+    js_result: *WebKitJavascriptResult,
+    user_data: ?*anyopaque,
+) callconv(.c) void {
+    const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return));
+    if (host.closing.load(.acquire)) return;
+
+    const js_val = webkit_javascript_result_get_js_value(js_result) orelse return;
+    const c_str = jsc_value_to_string(js_val) orelse return;
+    defer g_free(c_str);
+
+    const slice = std.mem.span(c_str);
+    const raw_copy = host.allocator.dupe(u8, slice) catch return;
+
+    const args = host.allocator.create(RpcWorkerArgs) catch {
+        host.allocator.free(raw_copy);
+        return;
+    };
+    args.* = .{ .host = host, .raw_json = raw_copy };
+
+    _ = host.pending_workers.fetchAdd(1, .acq_rel);
+    const th = std.Thread.spawn(.{}, RpcWorkerArgs.run, .{args}) catch {
+        _ = host.pending_workers.fetchSub(1, .acq_rel);
+        host.allocator.free(raw_copy);
+        host.allocator.destroy(args);
+        return;
+    };
+    th.detach();
+}
+
+fn onWindowDestroy(_: *GtkWidget, user_data: ?*anyopaque) callconv(.c) void {
+    const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return));
+    host.closing.store(true, .release);
+    gtk_main_quit();
+}
+
+fn onSmokeTick(user_data: ?*anyopaque) callconv(.c) c_int {
+    const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return 0));
+    const smoke_ms = host.smoke_ms orelse return 0;
+    const now_ns = Io.Clock.awake.now(host.io).nanoseconds;
+    const elapsed_ms: u64 = if (now_ns > host.boot_ns)
+        @intCast(@divTrunc(now_ns - host.boot_ns, std.time.ns_per_ms))
+    else
+        0;
+
+    if (host.smoke_ipc_seen.load(.acquire)) {
+        if (host.smoke_ipc_seen_at_ms == 0) {
+            host.smoke_ipc_seen_at_ms = @max(elapsed_ms, 1);
+        }
+        // Wait 180ms grace so mount effects settle cleanly, then quit.
+        if (elapsed_ms < host.smoke_ipc_seen_at_ms + 180) return 1;
+
+        const first_ms = host.smoke_first_ipc_ms.load(.acquire);
+        if (host.fp_budget_ms) |budget| {
+            std.log.info("pakmap-gui smoke (webkit): first IPC in {d}ms (budget {d}ms)", .{ first_ms, budget });
+            host.smoke_exit_code.store(if (first_ms > budget) 4 else 0, .release);
+        } else {
+            std.log.info("pakmap-gui smoke (webkit): first IPC in {d}ms", .{first_ms});
+            host.smoke_exit_code.store(0, .release);
+        }
+        host.closing.store(true, .release);
+        gtk_main_quit();
+        return 0;
+    }
+
+    const deadline_ns = host.boot_ns + (@as(i128, smoke_ms) * std.time.ns_per_ms);
+    if (now_ns >= deadline_ns) {
+        std.log.err("pakmap-gui smoke (webkit): timeout ({d}ms) with no get_config_flags IPC", .{smoke_ms});
+        host.smoke_exit_code.store(3, .release);
+        host.closing.store(true, .release);
+        gtk_main_quit();
+        return 0;
+    }
+    return 1; // G_SOURCE_CONTINUE
+}
+
+fn tryLoadWindowIcon(allocator: std.mem.Allocator, window: *GtkWindow, environ_map: *const std.process.Environ.Map) void {
+    if (environ_map.get("HOME")) |home| {
+        if (home.len > 0) {
+            if (std.fmt.allocPrintSentinel(allocator, "{s}/.local/share/icons/hicolor/128x128/apps/pakmap-gui.png", .{home}, 0)) |p| {
+                defer allocator.free(p);
+                var err: ?*GError = null;
+                if (gtk_window_set_icon_from_file(window, p.ptr, &err) != 0) return;
+                if (err) |e| g_error_free(e);
+            } else |_| {}
+        }
+    }
+    const fallbacks = [_][*:0]const u8{
+        "/usr/share/icons/hicolor/128x128/apps/pakmap-gui.png",
+        "gui/desktop/icons/128x128/pakmap-gui.png",
+    };
+    for (fallbacks) |fb| {
+        var err: ?*GError = null;
+        if (gtk_window_set_icon_from_file(window, fb, &err) != 0) return;
+        if (err) |e| g_error_free(e);
+    }
+}
+
+fn parseEnvU64(environ_map: *const std.process.Environ.Map, key: []const u8) ?u64 {
+    const raw = environ_map.get(key) orelse return null;
+    const t = std.mem.trim(u8, raw, " \t\r\n");
+    if (t.len == 0) return null;
+    return std.fmt.parseInt(u64, t, 10) catch null;
+}
+
+/// Launch `pakmap-gui` using the native in-process WebKit2GTK 4.1 desktop host.
+/// Returns process exit code (`0` normal/smoke-pass, `3` smoke-no-ipc, `4` smoke-over-budget).
+pub fn runGui(
+    allocator: std.mem.Allocator,
+    io: Io,
+    cli_cfg: ?[]const u8,
+    environ_map: *const std.process.Environ.Map,
+) !u8 {
+    const boot_ns = Io.Clock.awake.now(io).nanoseconds;
+    const smoke_ms = parseEnvU64(environ_map, "PAKMAP_GUI_SMOKE_MS");
+    const fp_budget_ms = parseEnvU64(environ_map, "PAKMAP_GUI_FPBUDGET_MS");
+    const dev_url = environ_map.get("PAKMAP_GUI_DEV_URL");
+    const profile_enabled = environ_map.get("PAKMAP_GUI_PROFILE") != null;
+    const devtools_enabled = environ_map.get("PAKMAP_GUI_DEVTOOLS") != null;
+
+    if (gtk_init_check(null, null) == 0) {
+        std.log.err("pakmap-gui: cannot open GTK display (set DISPLAY or WAYLAND_DISPLAY)", .{});
+        return if (smoke_ms != null) 3 else 1;
+    }
+
+    var state = try service.GuiState.init(allocator, io, cli_cfg, environ_map, false);
+    defer state.deinit();
+
+    // Pre-warm in-memory ALPM index concurrently with WebKitGTK startup.
+    const alpm_warm_thread = if (!state.skipLive()) state.alpm_index.spawnWarm() else null;
+    defer if (alpm_warm_thread) |th| th.join();
+
+    var snap = try state.buildBootSnapshot(allocator);
+    defer snap.deinit(allocator);
+
+    const rendered_index = if (dev_url == null)
+        try prebuildIndexHtml(allocator, snap.theme_override, snap.boot_json)
+    else
+        null;
+
+    var host: HostCtx = .{
+        .allocator = allocator,
+        .io = io,
+        .state = &state,
+        .rendered_index_html = rendered_index,
+        .boot_ns = boot_ns,
+        .profile_enabled = profile_enabled,
+        .smoke_ms = smoke_ms,
+        .fp_budget_ms = fp_budget_ms,
+    };
+    defer {
+        host.closing.store(true, .release);
+        // Drain any in-flight worker threads before freeing HostCtx & GuiState.
+        var waited: usize = 0;
+        while (host.pending_workers.load(.acquire) > 0 and waited < 200) : (waited += 1) {
+            io.sleep(Io.Duration.fromMilliseconds(10), .awake) catch break;
+        }
+        host.deinit();
+    }
+    host.logStage("gtk init & boot snapshot ready");
+
+    // Register custom `pakmap://app/` scheme as secure + CORS-enabled.
+    const web_ctx = webkit_web_context_get_default();
+    const sec_mgr = webkit_web_context_get_security_manager(web_ctx);
+    webkit_security_manager_register_uri_scheme_as_secure(sec_mgr, "pakmap");
+    webkit_security_manager_register_uri_scheme_as_cors_enabled(sec_mgr, "pakmap");
+    webkit_web_context_register_uri_scheme(web_ctx, "pakmap", onUriSchemeRequest, &host, null);
+
+    // Native JS -> Zig bridge: `window.webkit.messageHandlers.pakmap_rpc.postMessage(...)`.
+    const ucm = webkit_user_content_manager_new();
+    _ = webkit_user_content_manager_register_script_message_handler(ucm, "pakmap_rpc");
+    _ = g_signal_connect_data(ucm, "script-message-received::pakmap_rpc", @ptrCast(&onScriptMessage), &host, null, 0);
+
+    const webview_widget = webkit_web_view_new_with_user_content_manager(ucm);
+    const webview: *WebKitWebView = @ptrCast(webview_widget);
+    host.webview = webview;
+
+    // Match initial theme background immediately for zero white/black flash.
+    const is_light = if (snap.theme_override) |ov| std.mem.eql(u8, ov, "light") else false;
+    const bg: GdkRGBA = if (is_light)
+        .{ .red = 0.9647, .green = 0.9725, .blue = 0.9882, .alpha = 1.0 }
+    else
+        .{ .red = 0.0667, .green = 0.0824, .blue = 0.1255, .alpha = 1.0 };
+    webkit_web_view_set_background_color(webview, &bg);
+
+    if (devtools_enabled) {
+        const wsettings = webkit_web_view_get_settings(webview);
+        webkit_settings_set_enable_developer_extras(wsettings, 1);
+    }
+
+    const win_widget = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    const win: *GtkWindow = @ptrCast(win_widget);
+    gtk_window_set_title(win, "pakmap");
+    gtk_window_set_default_size(win, 1280, 820);
+    gtk_window_set_position(win, GTK_WIN_POS_CENTER);
+    tryLoadWindowIcon(allocator, win, environ_map);
+    _ = g_signal_connect_data(win_widget, "destroy", @ptrCast(&onWindowDestroy), &host, null, 0);
+
+    gtk_container_add(@ptrCast(win_widget), webview_widget);
+
+    if (dev_url) |u| {
+        const u_z = try allocator.dupeSentinel(u8, u, 0);
+        defer allocator.free(u_z);
+        webkit_web_view_load_uri(webview, u_z.ptr);
+    } else {
+        webkit_web_view_load_uri(webview, "pakmap://app/");
+    }
+
+    host.logStage("showing webkit window");
+    gtk_widget_show_all(win_widget);
+
+    if (smoke_ms != null) {
+        _ = g_timeout_add(40, onSmokeTick, &host);
+    } else {
+        const emitter: service.EventEmitter = .{ .emit = HostCtx.emitPush, .ctx = &host };
+        state.spawnBootMaintenance(emitter);
+    }
+
+    gtk_main();
+    return if (smoke_ms != null) host.smoke_exit_code.load(.acquire) else 0;
+}

@@ -253,7 +253,8 @@ if [[ $FROM_SOURCE -eq 1 ]]; then
     fi
     log "building React GUI frontend (pnpm build) ..."
     ( cd "$REPO_ROOT/gui" && pnpm build )
-    log "building native Zig CLI+TUI and pure-zig-webui GUI (ReleaseSmall, -Dcpu=baseline) ..."
+    log "building native Zig CLI+TUI and WebKit2GTK 4.1 GUI (ReleaseSmall, -Dcpu=baseline) ..."
+    rm -rf "$REPO_ROOT/zig/.zig-cache/h"
     ( cd "$REPO_ROOT/zig" && zig build -Dgui=true -Doptimize=ReleaseSmall -Dcpu=baseline )
   else
     log "building native Zig CLI+TUI (ReleaseSmall, -Dcpu=baseline) ..."

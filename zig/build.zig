@@ -72,10 +72,13 @@ fn generateGuiAssetsModule(b: *std.Build, dist_rel: []const u8) *std.Build.Modul
     });
 }
 
+pub const GuiBackend = enum { webkit, webui };
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const build_gui = b.option(bool, "gui", "Also build the pure-zig-webui desktop binary (`pakmap-gui`)") orelse false;
+    const build_gui = b.option(bool, "gui", "Also build the native desktop binary (`pakmap-gui`)") orelse false;
+    const gui_backend = b.option(GuiBackend, "gui-backend", "Desktop host backend for pakmap-gui: webkit (default, native WebKit2GTK 4.1) or webui (pure-zig-webui)") orelse .webkit;
     const gui_dist = b.option([]const u8, "gui-dist", "Path to built GUI dist/ relative to zig/ (default: ../gui/dist)") orelse "../gui/dist";
 
     // C header translations (Zig 0.17.1 TranslateC pipeline)
@@ -133,12 +136,9 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_tests.step);
 
     if (build_gui) {
-        const webui_dep = b.dependency("zig_webui", .{
-            .target = target,
-            .optimize = optimize,
-        });
-        const webui_mod = webui_dep.module("webui");
         const assets_mod = generateGuiAssetsModule(b, gui_dist);
+        const gui_opts = b.addOptions();
+        gui_opts.addOption(bool, "use_webkit", gui_backend == .webkit);
 
         const gui_mod = b.createModule(.{
             .root_source_file = b.path("src/gui_main.zig"),
@@ -148,10 +148,26 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "c_alpm", .module = alpm_mod },
                 .{ .name = "c_pcre2", .module = pcre2_mod },
-                .{ .name = "webui", .module = webui_mod },
                 .{ .name = "gui_assets", .module = assets_mod },
+                .{ .name = "gui_build_options", .module = gui_opts.createModule() },
             },
         });
+
+        if (gui_backend == .webkit) {
+            gui_mod.linkSystemLibrary("webkit2gtk-4.1", .{});
+            gui_mod.linkSystemLibrary("javascriptcoregtk-4.1", .{});
+            gui_mod.linkSystemLibrary("gtk-3", .{});
+            gui_mod.linkSystemLibrary("gobject-2.0", .{});
+            gui_mod.linkSystemLibrary("gio-2.0", .{});
+            gui_mod.linkSystemLibrary("glib-2.0", .{});
+        } else {
+            const webui_dep = b.dependency("zig_webui", .{
+                .target = target,
+                .optimize = optimize,
+            });
+            gui_mod.addImport("webui", webui_dep.module("webui"));
+        }
+
         const gui_exe = b.addExecutable(.{
             .name = "pakmap-gui",
             .root_module = gui_mod,
@@ -161,7 +177,7 @@ pub fn build(b: *std.Build) void {
         const run_gui = b.addRunArtifact(gui_exe);
         run_gui.step.dependOn(b.getInstallStep());
         run_gui.addPassthruArgs();
-        const gui_step = b.step("run-gui", "Run pakmap-gui (pure-zig-webui)");
+        const gui_step = b.step("run-gui", "Run pakmap-gui");
         gui_step.dependOn(&run_gui.step);
     }
 }

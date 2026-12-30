@@ -26,6 +26,7 @@ const safety_names = @import("../safety/names.zig");
 const safety_url = @import("../safety/url.zig");
 pub const ops = @import("ops.zig");
 pub const cache_mod = @import("cache.zig");
+pub const alpm_index_mod = @import("alpm_index.zig");
 
 pub const GuiError = ops.GuiError;
 
@@ -51,6 +52,9 @@ pub const GuiState = struct {
     cfg_mutex: Io.Mutex = .init,
     cached_cfg: ?config.Config = null,
     cached_cfg_at_ns: i128 = 0,
+    alpm_index: alpm_index_mod.AlpmIndex,
+    http_mutex: Io.Mutex = .init,
+    http_client: http.Client,
     cache: cache_mod.GuiCache,
     ops_state: ops.OpsState,
 
@@ -80,6 +84,8 @@ pub const GuiState = struct {
             .cli_cfg = cfg_dup,
             .environ_map = environ_map,
             .maintenance_note = note,
+            .alpm_index = alpm_index_mod.AlpmIndex.init(allocator, io),
+            .http_client = .{ .allocator = allocator, .io = io },
             .cache = cache_mod.GuiCache.init(allocator, io),
             .ops_state = ops.OpsState.init(allocator, io),
         };
@@ -88,6 +94,8 @@ pub const GuiState = struct {
     pub fn deinit(self: *GuiState) void {
         self.ops_state.deinit();
         self.cache.deinit();
+        self.http_client.deinit();
+        self.alpm_index.deinit();
         if (self.cached_cfg) |*c| c.deinit(self.allocator);
         if (self.cli_cfg) |c| self.allocator.free(c);
         if (self.maintenance_note) |n| self.allocator.free(n);
@@ -450,8 +458,9 @@ const OpThreadArgs = struct {
     fn run(self: *OpThreadArgs) void {
         const a = self.allocator;
         defer {
-            // Any mutating op invalidates cached search/info/updates/stats.
+            // Any mutating op invalidates cached search/info/updates/stats and ALPM index.
             self.state.cache.invalidateAll();
+            self.state.alpm_index.invalidate();
             self.flag.release(a);
             self.cfg.deinit(a);
             a.free(self.req_kind);
@@ -519,16 +528,17 @@ const ParallelLegCtx = struct {
         }
 
         var list: std.ArrayList(model.Package) = switch (self.kind) {
-            .repo => repo_search.searchRepo(a, self.io, self.query, self.limit, self.use_rx, false) catch .empty,
+            .repo => self.state.alpm_index.searchRepo(a, self.query, self.limit, self.use_rx, false) catch
+                (repo_search.searchRepo(a, self.io, self.query, self.limit, self.use_rx, false) catch .empty),
             .aur => blk: {
-                var http_client: http.Client = .{ .allocator = a, .io = self.io };
-                defer http_client.deinit();
                 const aur_cfg: aur_search.AurConfig = .{
                     .rpc_url = self.cfg.aurRpcUrl(),
                     .timeout_secs = @max(self.cfg.search.timeout_secs, 1),
                     .skip_live = self.state.skipLive(),
                 };
-                break :blk aur_search.searchAur(a, self.io, &http_client, self.query, self.aur_by, self.limit, self.use_rx, aur_cfg) catch .empty;
+                self.state.http_mutex.lockUncancelable(self.io);
+                defer self.state.http_mutex.unlock(self.io);
+                break :blk aur_search.searchAur(a, self.io, &self.state.http_client, self.query, self.aur_by, self.limit, self.use_rx, aur_cfg) catch .empty;
             },
             .flatpak => sources.searchFlatpakWithConfig(a, self.io, self.query, self.limit, self.use_rx, self.cfg, self.state.environ_map) catch .empty,
         };
@@ -593,7 +603,8 @@ fn executeSearchLegs(
     // Installed-only / Orphans-only local path (matches src/tui/app.rs & gui/src-tauri/src/lib.rs)
     if (inst_only or orphans_only) {
         if (state.active_search.load(.acquire) != generation) return;
-        var list: std.ArrayList(model.Package) = repo_search.searchLocal(allocator, io, query, limit, use_rx) catch .empty;
+        var list: std.ArrayList(model.Package) = state.alpm_index.searchLocal(allocator, query, limit, use_rx) catch
+            (repo_search.searchLocal(allocator, io, query, limit, use_rx) catch .empty);
         defer model.deinitPackages(allocator, &list);
         if (orphans_only) {
             var orph: std.ArrayList(model.Package) = orphans_mod.listOrphans(allocator, io) catch .empty;
@@ -823,14 +834,17 @@ pub fn dispatch(
         if (state.cache.getPkgInfo(allocator, name)) |cached_json| {
             return cached_json;
         }
-        var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
-        defer http_client.deinit();
         const aur_cfg: aur_search.AurConfig = .{
             .rpc_url = cfg.aurRpcUrl(),
             .timeout_secs = @max(cfg.search.timeout_secs, 1),
             .skip_live = state.skipLive(),
         };
-        if (info_mod.resolveInfo(allocator, state.io, &http_client, name, aur_cfg, cfg, state.environ_map)) |pkg_val| {
+        const resolved_pkg = blk: {
+            state.http_mutex.lockUncancelable(state.io);
+            defer state.http_mutex.unlock(state.io);
+            break :blk info_mod.resolveInfo(allocator, state.io, &state.http_client, name, aur_cfg, cfg, state.environ_map);
+        };
+        if (resolved_pkg) |pkg_val| {
             var pkg = pkg_val;
             defer pkg.deinit(allocator);
             const ok_json = try makeOkJson(allocator, pkg);
@@ -880,9 +894,12 @@ pub fn dispatch(
             list: std.ArrayList(updates_mod.PkgUpdate) = .empty,
             err_msg: ?[]u8 = null,
             fn run(self: *@This()) void {
-                var http_client: http.Client = .{ .allocator = self.allocator, .io = self.io };
-                defer http_client.deinit();
-                if (updates_mod.checkAurUpdates(self.allocator, self.io, &http_client, self.aur_cfg)) |a_val| {
+                const aur_res = blk: {
+                    self.state.http_mutex.lockUncancelable(self.io);
+                    defer self.state.http_mutex.unlock(self.io);
+                    break :blk updates_mod.checkAurUpdates(self.allocator, self.io, &self.state.http_client, self.aur_cfg);
+                };
+                if (aur_res) |a_val| {
                     var rep = a_val;
                     defer rep.deinit(self.allocator);
                     self.state.aur_checked_at.store(epochNowSecs(self.io), .release);
@@ -946,16 +963,18 @@ pub fn dispatch(
     }
 
     if (std.mem.eql(u8, method, "get_news")) {
-        var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
-        defer http_client.deinit();
-        var items: std.ArrayList(news_mod.NewsItem) = news_mod.fetchArchNews(
-            allocator,
-            state.io,
-            &http_client,
-            cfg.behavior.news_enabled,
-            cfg.search.timeout_secs,
-            state.skipLive(),
-        ) catch .empty;
+        var items: std.ArrayList(news_mod.NewsItem) = blk: {
+            state.http_mutex.lockUncancelable(state.io);
+            defer state.http_mutex.unlock(state.io);
+            break :blk news_mod.fetchArchNews(
+                allocator,
+                state.io,
+                &state.http_client,
+                cfg.behavior.news_enabled,
+                cfg.search.timeout_secs,
+                state.skipLive(),
+            ) catch .empty;
+        };
         defer news_mod.deinitNews(allocator, &items);
         return makeOkJson(allocator, items.items);
     }
@@ -964,21 +983,24 @@ pub fn dispatch(
         if (state.cache.getStats(allocator)) |cached_json| {
             return cached_json;
         }
-        var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
-        defer http_client.deinit();
         const aur_cfg: aur_search.AurConfig = .{
             .rpc_url = cfg.aurRpcUrl(),
             .timeout_secs = @max(cfg.search.timeout_secs, 1),
             .skip_live = state.skipLive(),
         };
         var st = stats_mod.gatherLocalStats(allocator, state.io, cfg.behavior.cache_dir, state.environ_map) catch stats_mod.SysStats{};
-        if (updates_mod.checkAurUpdates(allocator, state.io, &http_client, aur_cfg)) |rep_val| {
+        const aur_rep = blk: {
+            state.http_mutex.lockUncancelable(state.io);
+            defer state.http_mutex.unlock(state.io);
+            break :blk updates_mod.checkAurUpdates(allocator, state.io, &state.http_client, aur_cfg);
+        };
+        if (aur_rep) |rep_val| {
             var rep = rep_val;
             defer rep.deinit(allocator);
             st.updates_aur = rep.updates.items.len;
             state.aur_checked_at.store(epochNowSecs(state.io), .release);
         } else |_| {}
-        if (cfg.behavior.flatpak_enabled) {
+        if (cfg.behavior.flatpak_enabled and !state.skipLive()) {
             var inst: std.ArrayList(model.Package) = sources.listInstalledCached(allocator, state.io, state.environ_map) catch .empty;
             st.flatpak_installed = inst.items.len;
             model.deinitPackages(allocator, &inst);
@@ -1370,4 +1392,5 @@ test "gui.service: config_flags, effective_config (79 keys), open_package_url ga
 
 test {
     _ = cache_mod;
+    _ = alpm_index_mod;
 }

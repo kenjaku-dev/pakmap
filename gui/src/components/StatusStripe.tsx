@@ -1,11 +1,12 @@
 // StatusStripe — the footer parity contract: exact TUI wording.
 // Searching: `Searching for 'q' — N found so far...`
 // Done:      `Found N (repo X aur Y flatpak Z)` (+ elapsed ms, GUI addition)
+import { memo } from "react";
 import type { GuiError } from "../types";
 import type { SearchState } from "../state/searchReducer";
 import { totalFound } from "../state/searchReducer";
 
-export function StatusStripe({
+export const StatusStripe = memo(function StatusStripe({
   state,
   maintenanceNote = null,
 }: {
@@ -45,7 +46,7 @@ export function StatusStripe({
       </span>
     </footer>
   );
-}
+});
 
 function len(list: unknown[] | null): number {
   return list?.length ?? 0;

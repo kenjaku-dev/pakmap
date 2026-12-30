@@ -34,9 +34,47 @@
         }
       })();
     </script>
+    <style>
+      html,body{margin:0;height:100%;font-family:system-ui,-apple-system,sans-serif;background:#111520;color:#e6ecf8}
+      html[data-theme="dark"][data-palette="catppuccin"],html[data-theme="dark"][data-palette="catppuccin"] body{background:#1e1e2e;color:#cdd6f4}
+      html[data-theme="dark"][data-palette="nord"],html[data-theme="dark"][data-palette="nord"] body{background:#2e3440;color:#eceff4}
+      html[data-theme="dark"][data-palette="high-contrast"],html[data-theme="dark"][data-palette="high-contrast"] body{background:#090c14;color:#f5f8ff}
+      html[data-theme="light"],html[data-theme="light"] body{background:#f6f8fc;color:#0f172a}
+      #boot-shell{display:flex;height:100vh;width:100vw;overflow:hidden;box-sizing:border-box}
+      #boot-rail{width:192px;flex-shrink:0;border-right:1px solid rgba(148,163,184,.16);background:rgba(0,0,0,.18);padding:12px;display:flex;flex-direction:column;gap:10px}
+      html[data-theme="light"] #boot-rail{background:#edf1f7;border-color:#d8e0ec}
+      #boot-main{flex:1;display:flex;flex-direction:column;min-width:0}
+      #boot-bar{height:48px;border-bottom:1px solid rgba(148,163,184,.16);display:flex;align-items:center;padding:0 16px;gap:12px}
+      html[data-theme="light"] #boot-bar{background:#fff;border-color:#d8e0ec}
+      #boot-body{padding:24px;display:flex;flex-direction:column;gap:12px;max-width:720px}
+      .bs-sk{border-radius:8px;background:rgba(148,163,184,.14)}
+      html[data-theme="light"] .bs-sk{background:rgba(15,23,42,.08)}
+      @media(max-width:767px){#boot-rail{display:none}}
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot-shell" aria-hidden="true">
+        <div id="boot-rail">
+          <div class="bs-sk" style="height:24px;width:110px"></div>
+          <div class="bs-sk" style="height:32px;width:100%;margin-top:8px"></div>
+          <div class="bs-sk" style="height:32px;width:100%"></div>
+          <div class="bs-sk" style="height:32px;width:100%"></div>
+          <div class="bs-sk" style="height:32px;width:100%"></div>
+        </div>
+        <div id="boot-main">
+          <div id="boot-bar">
+            <div class="bs-sk" style="height:32px;flex:1;max-width:520px"></div>
+          </div>
+          <div id="boot-body">
+            <div class="bs-sk" style="height:28px;width:220px"></div>
+            <div class="bs-sk" style="height:56px;width:100%"></div>
+            <div class="bs-sk" style="height:44px;width:92%"></div>
+            <div class="bs-sk" style="height:44px;width:85%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

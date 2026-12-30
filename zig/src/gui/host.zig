@@ -25,9 +25,21 @@ const HostCtx = struct {
     window: webui.Window,
     rendered_index_html: ?[]u8 = null,
     boot_ns: i128,
+    profile_enabled: bool = false,
+    first_html_logged: std.atomic.Value(bool) = .init(false),
     smoke_ipc_seen: std.atomic.Value(bool) = .init(false),
     smoke_first_ipc_ms: std.atomic.Value(u64) = .init(0),
     push_mutex: Io.Mutex = .init,
+
+    fn logStage(self: *const HostCtx, stage: []const u8) void {
+        if (!self.profile_enabled) return;
+        const now_ns = Io.Clock.awake.now(self.io).nanoseconds;
+        const ms: u64 = if (now_ns > self.boot_ns)
+            @intCast(@divTrunc(now_ns - self.boot_ns, std.time.ns_per_ms))
+        else
+            0;
+        std.log.info("[pakmap-gui:profile] +{d}ms {s}", .{ ms, stage });
+    }
 
     fn deinit(self: *HostCtx) void {
         if (self.rendered_index_html) |h| self.allocator.free(h);
@@ -149,6 +161,9 @@ fn serveEmbeddedAsset(
     try response.setHeader("X-Content-Type-Options", "nosniff");
 
     if (std.mem.eql(u8, asset.path, "index.html")) {
+        if (!host.first_html_logged.swap(true, .acq_rel)) {
+            host.logStage("index.html served");
+        }
         try response.setHeader("Cache-Control", "no-store");
         try response.setHeader(
             "Content-Security-Policy",
@@ -192,6 +207,7 @@ fn rpcCallHandler(call: *webui.Call, user_data: ?*anyopaque) !void {
             0;
         host.smoke_first_ipc_ms.store(elapsed_ms, .release);
         host.smoke_ipc_seen.store(true, .release);
+        host.logStage("first IPC (get_config_flags)");
     }
 
     const emitter: service.EventEmitter = .{ .emit = HostCtx.emitPush, .ctx = host };
@@ -269,11 +285,16 @@ pub fn runGui(
     const smoke_ms = parseEnvU64(environ_map, "PAKMAP_GUI_SMOKE_MS");
     const fp_budget_ms = parseEnvU64(environ_map, "PAKMAP_GUI_FPBUDGET_MS");
     const dev_url = environ_map.get("PAKMAP_GUI_DEV_URL");
+    const profile_enabled = environ_map.get("PAKMAP_GUI_PROFILE") != null;
 
     // Do NOT run synchronous boot maintenance on the critical startup path;
     // it is spawned asynchronously right after the window opens.
     var state = try service.GuiState.init(allocator, io, cli_cfg, environ_map, false);
     defer state.deinit();
+
+    // Pre-warm in-memory ALPM index concurrently with browser window startup.
+    const alpm_warm_thread = if (!state.skipLive()) state.alpm_index.spawnWarm() else null;
+    defer if (alpm_warm_thread) |th| th.join();
 
     // Resolve config ONCE at boot, warm the config cache, and pre-render index.html.
     var snap = try state.buildBootSnapshot(allocator);
@@ -300,8 +321,10 @@ pub fn runGui(
         .window = undefined,
         .rendered_index_html = rendered_index,
         .boot_ns = boot_ns,
+        .profile_enabled = profile_enabled,
     };
     defer host.deinit();
+    host.logStage("boot snapshot & html ready");
 
     const content: webui.Content = if (dev_url) |u|
         .{ .dev_server = u }
@@ -339,17 +362,43 @@ pub fn runGui(
     }
     defer if (smoke_thread) |th| th.join();
 
+    const lean_chromium_args = [_][]const u8{
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--disable-component-extensions-with-background-pages",
+        "--disable-background-networking",
+        "--disable-sync",
+        "--disable-default-apps",
+        "--disable-client-side-phishing-detection",
+        "--metrics-recording-only",
+        "--disable-features=Translate,OptimizationHints,MediaRouter,InterestFeedContentSuggestions",
+    };
+    const root_smoke_args = [_][]const u8{
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--disable-background-networking",
+        "--disable-sync",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+    };
+
+    host.logStage("spawning browser window");
     const open_res: anyerror!void = blk: {
-        // In root CI containers (Docker archlinux:latest), Chromium requires --no-sandbox
-        // during headless smoke tests. Regular non-root desktop launches always keep full sandboxing.
-        if (smoke_ms != null and linux.geteuid() == 0) {
-            if (webui.bestChromiumBrowser(allocator, io) catch null) |cb| {
-                _ = window.openWithBrowser(&running, .{
-                    .browser = cb,
-                    .arguments = &.{ "--no-first-run", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage" },
-                }) catch |e| break :blk e;
-                break :blk {};
-            }
+        // Prefer Chromium-family with lean desktop-app flags (skips Safe Browsing,
+        // Optimization Guide ML models, extensions, sync & variations bloat).
+        if (webui.bestChromiumBrowser(allocator, io) catch null) |cb| {
+            const args: []const []const u8 = if (smoke_ms != null and linux.geteuid() == 0)
+                &root_smoke_args
+            else
+                &lean_chromium_args;
+            _ = window.openWithBrowser(&running, .{
+                .browser = cb,
+                .arguments = args,
+            }) catch |e| break :blk e;
+            break :blk {};
         }
         window.open(io, &running) catch |e| break :blk e;
     };
