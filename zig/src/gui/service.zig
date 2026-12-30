@@ -25,6 +25,7 @@ const safety_fs = @import("../safety/fs.zig");
 const safety_names = @import("../safety/names.zig");
 const safety_url = @import("../safety/url.zig");
 pub const ops = @import("ops.zig");
+pub const cache_mod = @import("cache.zig");
 
 pub const GuiError = ops.GuiError;
 
@@ -45,8 +46,15 @@ pub const GuiState = struct {
     environ_map: *const std.process.Environ.Map,
     active_search: std.atomic.Value(u64) = .init(0),
     aur_checked_at: std.atomic.Value(i64) = .init(0),
+    note_mutex: Io.Mutex = .init,
     maintenance_note: ?[]u8 = null,
+    cfg_mutex: Io.Mutex = .init,
+    cached_cfg: ?config.Config = null,
+    cached_cfg_at_ns: i128 = 0,
+    cache: cache_mod.GuiCache,
     ops_state: ops.OpsState,
+
+    const cfg_cache_ttl_ns: i128 = 10 * std.time.ns_per_s;
 
     pub fn init(
         allocator: std.mem.Allocator,
@@ -72,18 +80,135 @@ pub const GuiState = struct {
             .cli_cfg = cfg_dup,
             .environ_map = environ_map,
             .maintenance_note = note,
+            .cache = cache_mod.GuiCache.init(allocator, io),
             .ops_state = ops.OpsState.init(allocator, io),
         };
     }
 
     pub fn deinit(self: *GuiState) void {
         self.ops_state.deinit();
+        self.cache.deinit();
+        if (self.cached_cfg) |*c| c.deinit(self.allocator);
         if (self.cli_cfg) |c| self.allocator.free(c);
         if (self.maintenance_note) |n| self.allocator.free(n);
     }
 
+    pub fn invalidateConfigCache(self: *GuiState) void {
+        self.cfg_mutex.lockUncancelable(self.io);
+        defer self.cfg_mutex.unlock(self.io);
+        if (self.cached_cfg) |*c| {
+            c.deinit(self.allocator);
+            self.cached_cfg = null;
+        }
+        self.cached_cfg_at_ns = 0;
+    }
+
     pub fn loadResolved(self: *const GuiState, allocator: std.mem.Allocator) !settings.Resolved {
         return settings.resolve(allocator, self.io, self.cli_cfg, self.environ_map);
+    }
+
+    /// Return a cloned `config.Config` from the in-memory 10s TTL cache (refreshed on miss).
+    /// Avoids re-reading and re-parsing TOML files on every RPC dispatch.
+    pub fn loadConfigCached(self: *GuiState, allocator: std.mem.Allocator) !config.Config {
+        const now_ns = Io.Clock.awake.now(self.io).nanoseconds;
+        self.cfg_mutex.lockUncancelable(self.io);
+        defer self.cfg_mutex.unlock(self.io);
+        if (self.cached_cfg) |*c| {
+            if (now_ns - self.cached_cfg_at_ns < cfg_cache_ttl_ns) {
+                return settings.cloneConfig(allocator, c.*);
+            }
+            c.deinit(self.allocator);
+            self.cached_cfg = null;
+        }
+        var r = try settings.resolve(self.allocator, self.io, self.cli_cfg, self.environ_map);
+        const fresh = r.config;
+        r.config = try config.Config.initDefault(self.allocator);
+        r.deinit(self.allocator);
+        self.cached_cfg = fresh;
+        self.cached_cfg_at_ns = now_ns;
+        return settings.cloneConfig(allocator, self.cached_cfg.?);
+    }
+
+    pub const BootSnapshot = struct {
+        theme_override: ?[]u8,
+        boot_json: []u8,
+
+        pub fn deinit(self: *BootSnapshot, allocator: std.mem.Allocator) void {
+            if (self.theme_override) |t| allocator.free(t);
+            allocator.free(self.boot_json);
+        }
+    };
+
+    /// Resolve config ONCE at GUI boot, warm the config cache, and produce both
+    /// optional `[gui] theme` override and the inline `window.__PAKMAP_BOOT__` JSON.
+    pub fn buildBootSnapshot(self: *GuiState, allocator: std.mem.Allocator) !BootSnapshot {
+        var cfg = self.loadConfigCached(allocator) catch try config.Config.initDefault(allocator);
+        defer cfg.deinit(allocator);
+
+        var theme_override: ?[]u8 = null;
+        errdefer if (theme_override) |t| allocator.free(t);
+        if (cfg.gui.theme) |gt| {
+            const trimmed = std.mem.trim(u8, gt, " \t\r\n");
+            if (trimmed.len > 0) theme_override = try allocator.dupe(u8, trimmed);
+        }
+
+        const boot_json = try stringifyAlloc(allocator, .{
+            .app_version = version.pakmap_version,
+            .readonly = cfg.isReadonly(),
+            .flatpak_enabled = cfg.behavior.flatpak_enabled,
+            .limit = cfg.search.limit,
+            .source = cfg.search.source,
+            .timeout_secs = cfg.search.timeout_secs,
+            .custom_aur_rpc = cfg.behavior.aur_rpc != null,
+            .debounce_ms = std.math.clamp(cfg.tui.debounce_ms, 50, 5000),
+        });
+        return .{
+            .theme_override = theme_override,
+            .boot_json = boot_json,
+        };
+    }
+
+    pub fn getMaintenanceNoteOwned(self: *GuiState, allocator: std.mem.Allocator) !?[]u8 {
+        self.note_mutex.lockUncancelable(self.io);
+        defer self.note_mutex.unlock(self.io);
+        if (self.maintenance_note) |n| return try allocator.dupe(u8, n);
+        return null;
+    }
+
+    const BootMaintArgs = struct {
+        state: *GuiState,
+        emitter: EventEmitter,
+
+        fn run(self: *BootMaintArgs) void {
+            const st = self.state;
+            const em = self.emitter;
+            defer st.allocator.destroy(self);
+
+            var cfg = st.loadConfigCached(st.allocator) catch return;
+            defer cfg.deinit(st.allocator);
+
+            const note = clean_mod.launchMaintenance(st.allocator, st.io, cfg, st.environ_map) orelse return;
+            {
+                st.note_mutex.lockUncancelable(st.io);
+                defer st.note_mutex.unlock(st.io);
+                if (st.maintenance_note) |old| st.allocator.free(old);
+                st.maintenance_note = note;
+            }
+            const payload = stringifyAlloc(st.allocator, note) catch return;
+            defer st.allocator.free(payload);
+            em.send("maintenance_note", payload);
+        }
+    };
+
+    /// Run `launchMaintenance` off the critical boot path and push the result to the UI.
+    pub fn spawnBootMaintenance(self: *GuiState, emitter: EventEmitter) void {
+        const args = self.allocator.create(BootMaintArgs) catch return;
+        args.* = .{ .state = self, .emitter = emitter };
+        const th = std.Thread.spawn(.{}, BootMaintArgs.run, .{args}) catch {
+            self.allocator.destroy(args);
+            return;
+        };
+        th.detach();
     }
 
     pub fn skipLive(self: *const GuiState) bool {
@@ -292,9 +417,21 @@ fn emitSearchStage(allocator: std.mem.Allocator, emitter: ?EventEmitter, generat
     em.send("search_stage", payload);
 }
 
+fn emitSearchStageRaw(allocator: std.mem.Allocator, emitter: ?EventEmitter, generation: u64, stage: []const u8, packages_json: []const u8) void {
+    const em = emitter orelse return;
+    const payload = std.fmt.allocPrint(
+        allocator,
+        "{{\"generation\":{d},\"stage\":{f},\"packages\":{s}}}",
+        .{ generation, std.json.fmt(stage, .{}), packages_json },
+    ) catch return;
+    defer allocator.free(payload);
+    em.send("search_stage", payload);
+}
+
 const OpThreadArgs = struct {
     allocator: std.mem.Allocator,
     io: Io,
+    state: *GuiState,
     cfg: config.Config,
     environ_map: *const std.process.Environ.Map,
     op_id: u64,
@@ -313,6 +450,8 @@ const OpThreadArgs = struct {
     fn run(self: *OpThreadArgs) void {
         const a = self.allocator;
         defer {
+            // Any mutating op invalidates cached search/info/updates/stats.
+            self.state.cache.invalidateAll();
             self.flag.release(a);
             self.cfg.deinit(a);
             a.free(self.req_kind);
@@ -329,6 +468,84 @@ const OpThreadArgs = struct {
                 .keep = self.arg_keep,
             },
         }, self.flag, sink);
+    }
+};
+
+const SearchLegKind = enum { repo, aur, flatpak };
+
+const ParallelLegCtx = struct {
+    allocator: std.mem.Allocator,
+    io: Io,
+    state: *GuiState,
+    cfg: config.Config,
+    generation: u64,
+    kind: SearchLegKind,
+    query: []const u8,
+    aur_by: model.AurBy,
+    limit: usize,
+    use_rx: bool,
+    emitter: ?EventEmitter,
+
+    fn run(self: *const ParallelLegCtx) void {
+        const a = self.allocator;
+        if (self.state.active_search.load(.acquire) != self.generation) return;
+
+        const stage_name: []const u8 = switch (self.kind) {
+            .repo => "repo",
+            .aur => "aur",
+            .flatpak => "flatpak",
+        };
+
+        const cache_key = std.fmt.allocPrint(
+            a,
+            "{s}|{s}|{d}|{d}|{d}",
+            .{
+                stage_name,
+                self.query,
+                self.limit,
+                @as(u8, if (self.use_rx) 1 else 0),
+                @backingInt(self.aur_by),
+            },
+        ) catch null;
+        defer if (cache_key) |ck| a.free(ck);
+
+        if (cache_key) |ck| {
+            if (self.state.cache.getSearchLeg(a, ck)) |cached_pkgs_json| {
+                defer a.free(cached_pkgs_json);
+                if (self.state.active_search.load(.acquire) != self.generation) return;
+                emitSearchStageRaw(a, self.emitter, self.generation, stage_name, cached_pkgs_json);
+                return;
+            }
+        }
+
+        var list: std.ArrayList(model.Package) = switch (self.kind) {
+            .repo => repo_search.searchRepo(a, self.io, self.query, self.limit, self.use_rx, false) catch .empty,
+            .aur => blk: {
+                var http_client: http.Client = .{ .allocator = a, .io = self.io };
+                defer http_client.deinit();
+                const aur_cfg: aur_search.AurConfig = .{
+                    .rpc_url = self.cfg.aurRpcUrl(),
+                    .timeout_secs = @max(self.cfg.search.timeout_secs, 1),
+                    .skip_live = self.state.skipLive(),
+                };
+                break :blk aur_search.searchAur(a, self.io, &http_client, self.query, self.aur_by, self.limit, self.use_rx, aur_cfg) catch .empty;
+            },
+            .flatpak => sources.searchFlatpakWithConfig(a, self.io, self.query, self.limit, self.use_rx, self.cfg, self.state.environ_map) catch .empty,
+        };
+        defer model.deinitPackages(a, &list);
+
+        if (self.state.active_search.load(.acquire) != self.generation) return;
+
+        const pkgs_json = stringifyAlloc(a, list.items) catch {
+            emitSearchStage(a, self.emitter, self.generation, stage_name, list.items);
+            return;
+        };
+        defer a.free(pkgs_json);
+
+        if (cache_key) |ck| {
+            self.state.cache.putSearchLeg(ck, pkgs_json);
+        }
+        emitSearchStageRaw(a, self.emitter, self.generation, stage_name, pkgs_json);
     }
 };
 
@@ -373,14 +590,6 @@ fn executeSearchLegs(
     orphans_only: bool,
     emitter: ?EventEmitter,
 ) void {
-    var http_client: http.Client = .{ .allocator = allocator, .io = io };
-    defer http_client.deinit();
-    const aur_cfg: aur_search.AurConfig = .{
-        .rpc_url = cfg.aurRpcUrl(),
-        .timeout_secs = @max(cfg.search.timeout_secs, 1),
-        .skip_live = state.skipLive(),
-    };
-
     // Installed-only / Orphans-only local path (matches src/tui/app.rs & gui/src-tauri/src/lib.rs)
     if (inst_only or orphans_only) {
         if (state.active_search.load(.acquire) != generation) return;
@@ -412,38 +621,77 @@ fn executeSearchLegs(
         return;
     }
 
-    if (src == .repo or src == .all) {
-        if (state.active_search.load(.acquire) != generation) return;
-        var rlist: std.ArrayList(model.Package) = repo_search.searchRepo(allocator, io, query, limit, use_rx, false) catch .empty;
-        defer model.deinitPackages(allocator, &rlist);
-        if (state.active_search.load(.acquire) != generation) return;
-        emitSearchStage(allocator, emitter, generation, "repo", rlist.items);
+    const want_repo = (src == .repo or src == .all);
+    const want_aur = (src == .aur or src == .all);
+    const want_flatpak = ((src == .flatpak or src == .all) and cfg.behavior.flatpak_enabled);
+
+    var leg_kinds: [3]SearchLegKind = undefined;
+    var leg_count: usize = 0;
+    if (want_repo) {
+        leg_kinds[leg_count] = .repo;
+        leg_count += 1;
     }
-    if (src == .aur or src == .all) {
-        if (state.active_search.load(.acquire) != generation) return;
-        var alist: std.ArrayList(model.Package) = aur_search.searchAur(allocator, io, &http_client, query, aur_by, limit, use_rx, aur_cfg) catch .empty;
-        defer model.deinitPackages(allocator, &alist);
-        if (state.active_search.load(.acquire) != generation) return;
-        emitSearchStage(allocator, emitter, generation, "aur", alist.items);
+    if (want_aur) {
+        leg_kinds[leg_count] = .aur;
+        leg_count += 1;
     }
-    if ((src == .flatpak or src == .all) and cfg.behavior.flatpak_enabled) {
-        if (state.active_search.load(.acquire) != generation) return;
-        var flist: std.ArrayList(model.Package) = sources.searchFlatpakWithConfig(allocator, io, query, limit, use_rx, cfg, state.environ_map) catch .empty;
-        defer model.deinitPackages(allocator, &flist);
-        if (state.active_search.load(.acquire) != generation) return;
-        emitSearchStage(allocator, emitter, generation, "flatpak", flist.items);
+    if (want_flatpak) {
+        leg_kinds[leg_count] = .flatpak;
+        leg_count += 1;
     }
+
+    if (leg_count == 1) {
+        const ctx: ParallelLegCtx = .{
+            .allocator = allocator,
+            .io = io,
+            .state = state,
+            .cfg = cfg,
+            .generation = generation,
+            .kind = leg_kinds[0],
+            .query = query,
+            .aur_by = aur_by,
+            .limit = limit,
+            .use_rx = use_rx,
+            .emitter = emitter,
+        };
+        ctx.run();
+    } else if (leg_count > 1) {
+        // Run Repo, AUR, and Flatpak legs concurrently so wall-clock latency is
+        // max(T_repo, T_aur, T_flatpak) instead of T_repo + T_aur + T_flatpak.
+        var ctxs: [3]ParallelLegCtx = undefined;
+        var threads: [3]?std.Thread = .{ null, null, null };
+        for (0..leg_count) |i| {
+            ctxs[i] = .{
+                .allocator = allocator,
+                .io = io,
+                .state = state,
+                .cfg = cfg,
+                .generation = generation,
+                .kind = leg_kinds[i],
+                .query = query,
+                .aur_by = aur_by,
+                .limit = limit,
+                .use_rx = use_rx,
+                .emitter = emitter,
+            };
+        }
+        // Spawn legs 1..N on worker threads and execute leg 0 (Repo) on the current thread.
+        for (1..leg_count) |i| {
+            threads[i] = std.Thread.spawn(.{}, ParallelLegCtx.run, .{&ctxs[i]}) catch null;
+            if (threads[i] == null) ctxs[i].run();
+        }
+        ctxs[0].run();
+        for (1..leg_count) |i| {
+            if (threads[i]) |th| th.join();
+        }
+    }
+
     if (state.active_search.load(.acquire) != generation) return;
     emitSearchStage(allocator, emitter, generation, "done", &.{});
 }
 
-fn cloneConfigForThread(allocator: std.mem.Allocator, io: Io, state: *const GuiState) !config.Config {
-    var r = try settings.resolve(allocator, io, state.cli_cfg, state.environ_map);
-    const c = r.config;
-    // Transfer ownership of `r.config` out and free the rest of `r`
-    r.config = try config.Config.initDefault(allocator);
-    r.deinit(allocator);
-    return c;
+fn cloneConfigForThread(allocator: std.mem.Allocator, _: Io, state: *GuiState) !config.Config {
+    return state.loadConfigCached(allocator);
 }
 
 /// Dispatch any of the 23 GUI/RPC methods and return an owned JSON envelope:
@@ -465,7 +713,9 @@ pub fn dispatch(
         return makeOkJson(allocator, null);
     }
     if (std.mem.eql(u8, method, "maintenance_note")) {
-        return makeOkJson(allocator, state.maintenance_note);
+        const note = try state.getMaintenanceNoteOwned(allocator);
+        defer if (note) |n| allocator.free(n);
+        return makeOkJson(allocator, note);
     }
     if (std.mem.eql(u8, method, "cancel_search")) {
         const next = state.active_search.fetchAdd(1, .acq_rel) + 1;
@@ -481,11 +731,29 @@ pub fn dispatch(
         return makeOkJson(allocator, null);
     }
 
-    var resolved = state.loadResolved(allocator) catch {
-        return makeErrJson(allocator, "io", "failed to resolve configuration", null);
+    // Settings-inspection/write methods always read fresh from disk (to detect external edits & origins).
+    const needs_fresh_resolved = std.mem.eql(u8, method, "get_effective_config") or
+        std.mem.eql(u8, method, "settings_set") or
+        std.mem.eql(u8, method, "set_config_entry") or
+        std.mem.eql(u8, method, "settings_unset") or
+        std.mem.eql(u8, method, "unset_config_entry");
+
+    var resolved_opt: ?settings.Resolved = null;
+    defer if (resolved_opt) |*r| r.deinit(allocator);
+    var cached_cfg_opt: ?config.Config = null;
+    defer if (cached_cfg_opt) |*c| c.deinit(allocator);
+
+    const cfg: config.Config = if (needs_fresh_resolved) blk: {
+        resolved_opt = state.loadResolved(allocator) catch {
+            return makeErrJson(allocator, "io", "failed to resolve configuration", null);
+        };
+        break :blk resolved_opt.?.config;
+    } else blk: {
+        cached_cfg_opt = state.loadConfigCached(allocator) catch {
+            return makeErrJson(allocator, "io", "failed to resolve configuration", null);
+        };
+        break :blk cached_cfg_opt.?;
     };
-    defer resolved.deinit(allocator);
-    const cfg = resolved.config;
 
     if (std.mem.eql(u8, method, "config_summary") or std.mem.eql(u8, method, "get_config_summary")) {
         return makeOkJson(allocator, .{
@@ -552,6 +820,9 @@ pub fn dispatch(
 
     if (std.mem.eql(u8, method, "package_info")) {
         const name = params.name orelse return makeErrJson(allocator, "invalid-params", "missing 'name'", null);
+        if (state.cache.getPkgInfo(allocator, name)) |cached_json| {
+            return cached_json;
+        }
         var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
         defer http_client.deinit();
         const aur_cfg: aur_search.AurConfig = .{
@@ -562,71 +833,116 @@ pub fn dispatch(
         if (info_mod.resolveInfo(allocator, state.io, &http_client, name, aur_cfg, cfg, state.environ_map)) |pkg_val| {
             var pkg = pkg_val;
             defer pkg.deinit(allocator);
-            return makeOkJson(allocator, pkg);
+            const ok_json = try makeOkJson(allocator, pkg);
+            state.cache.putPkgInfo(name, ok_json);
+            return ok_json;
         } else |_| {
             return makeErrJson(allocator, "not-found", "package not found", null);
         }
     }
 
     if (std.mem.eql(u8, method, "get_updates")) {
-        var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
-        defer http_client.deinit();
+        const force = params.force orelse false;
+        if (!force) {
+            if (state.cache.getUpdates(allocator)) |cached_json| {
+                return cached_json;
+            }
+        } else {
+            state.cache.invalidateUpdatesAndStats();
+            sources.invalidateFlatpakMemo(state.io);
+        }
+
         const aur_cfg: aur_search.AurConfig = .{
             .rpc_url = cfg.aurRpcUrl(),
             .timeout_secs = @max(cfg.search.timeout_secs, 1),
             .skip_live = state.skipLive(),
         };
-        if (params.force orelse false) {
-            sources.invalidateFlatpakMemo(state.io);
-        }
 
-        var repo_u: std.ArrayList(updates_mod.PkgUpdate) = .empty;
-        defer updates_mod.deinitUpdates(allocator, &repo_u);
-        var repo_err: ?[]u8 = null;
-        defer if (repo_err) |e| allocator.free(e);
-
-        if (updates_mod.checkRepoUpdates(allocator, state.io)) |r_val| {
-            repo_u = r_val;
-        } else |e| {
-            repo_err = try std.fmt.allocPrint(allocator, "repository update check failed: {s}", .{@errorName(e)});
-        }
-
-        var aur_u: std.ArrayList(updates_mod.PkgUpdate) = .empty;
-        defer updates_mod.deinitUpdates(allocator, &aur_u);
-        var aur_err: ?[]u8 = null;
-        defer if (aur_err) |e| allocator.free(e);
-
-        if (updates_mod.checkAurUpdates(allocator, state.io, &http_client, aur_cfg)) |a_val| {
-            var rep = a_val;
-            defer rep.deinit(allocator);
-            state.aur_checked_at.store(epochNowSecs(state.io), .release);
-            for (rep.updates.items) |u| {
-                const dup_u: updates_mod.PkgUpdate = .{
-                    .name = try allocator.dupe(u8, u.name),
-                    .old_version = try allocator.dupe(u8, u.old_version),
-                    .new_version = try allocator.dupe(u8, u.new_version),
-                    .repo = try allocator.dupe(u8, u.repo),
-                    .out_of_date = u.out_of_date,
-                };
-                try aur_u.append(allocator, dup_u);
+        // Run Repo updates, AUR updates, and Orphans listing concurrently in parallel threads.
+        const RepoTask = struct {
+            allocator: std.mem.Allocator,
+            io: Io,
+            list: std.ArrayList(updates_mod.PkgUpdate) = .empty,
+            err_msg: ?[]u8 = null,
+            fn run(self: *@This()) void {
+                if (updates_mod.checkRepoUpdates(self.allocator, self.io)) |r_val| {
+                    self.list = r_val;
+                } else |e| {
+                    self.err_msg = std.fmt.allocPrint(self.allocator, "repository update check failed: {s}", .{@errorName(e)}) catch null;
+                }
             }
-        } else |e| {
-            aur_err = try std.fmt.allocPrint(allocator, "AUR update check failed: {s}", .{@errorName(e)});
+        };
+        const AurTask = struct {
+            allocator: std.mem.Allocator,
+            io: Io,
+            state: *GuiState,
+            aur_cfg: aur_search.AurConfig,
+            list: std.ArrayList(updates_mod.PkgUpdate) = .empty,
+            err_msg: ?[]u8 = null,
+            fn run(self: *@This()) void {
+                var http_client: http.Client = .{ .allocator = self.allocator, .io = self.io };
+                defer http_client.deinit();
+                if (updates_mod.checkAurUpdates(self.allocator, self.io, &http_client, self.aur_cfg)) |a_val| {
+                    var rep = a_val;
+                    defer rep.deinit(self.allocator);
+                    self.state.aur_checked_at.store(epochNowSecs(self.io), .release);
+                    for (rep.updates.items) |u| {
+                        const dup_u: updates_mod.PkgUpdate = .{
+                            .name = self.allocator.dupe(u8, u.name) catch continue,
+                            .old_version = self.allocator.dupe(u8, u.old_version) catch continue,
+                            .new_version = self.allocator.dupe(u8, u.new_version) catch continue,
+                            .repo = self.allocator.dupe(u8, u.repo) catch continue,
+                            .out_of_date = u.out_of_date,
+                        };
+                        self.list.append(self.allocator, dup_u) catch {};
+                    }
+                } else |e| {
+                    self.err_msg = std.fmt.allocPrint(self.allocator, "AUR update check failed: {s}", .{@errorName(e)}) catch null;
+                }
+            }
+        };
+        const OrphanTask = struct {
+            allocator: std.mem.Allocator,
+            io: Io,
+            list: std.ArrayList(model.Package) = .empty,
+            fn run(self: *@This()) void {
+                self.list = orphans_mod.listOrphans(self.allocator, self.io) catch .empty;
+            }
+        };
+
+        var repo_task: RepoTask = .{ .allocator = allocator, .io = state.io };
+        var aur_task: AurTask = .{ .allocator = allocator, .io = state.io, .state = state, .aur_cfg = aur_cfg };
+        var orph_task: OrphanTask = .{ .allocator = allocator, .io = state.io };
+
+        defer {
+            updates_mod.deinitUpdates(allocator, &repo_task.list);
+            if (repo_task.err_msg) |e| allocator.free(e);
+            updates_mod.deinitUpdates(allocator, &aur_task.list);
+            if (aur_task.err_msg) |e| allocator.free(e);
+            model.deinitPackages(allocator, &orph_task.list);
         }
 
-        var orph_pkgs: std.ArrayList(model.Package) = orphans_mod.listOrphans(allocator, state.io) catch .empty;
-        defer model.deinitPackages(allocator, &orph_pkgs);
+        const aur_th = std.Thread.spawn(.{}, AurTask.run, .{&aur_task}) catch null;
+        const orph_th = std.Thread.spawn(.{}, OrphanTask.run, .{&orph_task}) catch null;
+        repo_task.run();
+        if (aur_th) |th| th.join() else aur_task.run();
+        if (orph_th) |th| th.join() else orph_task.run();
+
         var orph_names: std.ArrayList([]const u8) = .empty;
         defer orph_names.deinit(allocator);
-        for (orph_pkgs.items) |p| try orph_names.append(allocator, p.name);
+        for (orph_task.list.items) |p| try orph_names.append(allocator, p.name);
 
-        return makeOkJson(allocator, .{
-            .repo = repo_u.items,
-            .aur = aur_u.items,
-            .repo_err = repo_err,
-            .aur_err = aur_err,
+        const ok_json = try makeOkJson(allocator, .{
+            .repo = repo_task.list.items,
+            .aur = aur_task.list.items,
+            .repo_err = repo_task.err_msg,
+            .aur_err = aur_task.err_msg,
             .orphans = orph_names.items,
         });
+        if (repo_task.err_msg == null and aur_task.err_msg == null) {
+            state.cache.putUpdates(ok_json);
+        }
+        return ok_json;
     }
 
     if (std.mem.eql(u8, method, "get_news")) {
@@ -645,6 +961,9 @@ pub fn dispatch(
     }
 
     if (std.mem.eql(u8, method, "get_stats")) {
+        if (state.cache.getStats(allocator)) |cached_json| {
+            return cached_json;
+        }
         var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
         defer http_client.deinit();
         const aur_cfg: aur_search.AurConfig = .{
@@ -673,7 +992,7 @@ pub fn dispatch(
         defer allocator.free(pak_fmt);
         const checked_raw = state.aur_checked_at.load(.acquire);
         const checked_opt: ?i64 = if (checked_raw > 0) checked_raw else null;
-        return makeOkJson(allocator, .{
+        const ok_json = try makeOkJson(allocator, .{
             .explicit = st.explicit,
             .dependencies = st.dependencies,
             .orphans = st.orphans,
@@ -687,6 +1006,8 @@ pub fn dispatch(
             .cache_pakmap_fmt = pak_fmt,
             .aur_checked_at = checked_opt,
         });
+        state.cache.putStats(ok_json);
+        return ok_json;
     }
 
     if (std.mem.eql(u8, method, "get_pkgbuild")) {
@@ -782,6 +1103,7 @@ pub fn dispatch(
     }
 
     if (std.mem.eql(u8, method, "get_effective_config")) {
+        const resolved = &resolved_opt.?;
         var arena_state = std.heap.ArenaAllocator.init(allocator);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
@@ -846,10 +1168,11 @@ pub fn dispatch(
     }
 
     if (std.mem.eql(u8, method, "settings_set") or std.mem.eql(u8, method, "set_config_entry")) {
+        const resolved = &resolved_opt.?;
         const key = params.key orelse return makeErrJson(allocator, "invalid-params", "missing 'key'", null);
         const value = params.value orelse return makeErrJson(allocator, "invalid-params", "missing 'value'", null);
         const create = params.create orelse params.yes orelse false;
-        const target = switch (try resolveWriteTarget(allocator, state, &resolved, params.target, create)) {
+        const target = switch (try resolveWriteTarget(allocator, state, resolved, params.target, create)) {
             .ok => |t| t,
             .err_json => |ej| return ej,
         };
@@ -858,6 +1181,8 @@ pub fn dispatch(
         return switch (res) {
             .ok => |*o| blk: {
                 defer o.deinit(allocator);
+                state.invalidateConfigCache();
+                state.cache.invalidateAll();
                 break :blk makeOkJson(allocator, .{ .path = o.path, .created = o.created });
             },
             .err => |e| blk: {
@@ -868,8 +1193,9 @@ pub fn dispatch(
     }
 
     if (std.mem.eql(u8, method, "settings_unset") or std.mem.eql(u8, method, "unset_config_entry")) {
+        const resolved = &resolved_opt.?;
         const key = params.key orelse return makeErrJson(allocator, "invalid-params", "missing 'key'", null);
-        const target = switch (try resolveWriteTarget(allocator, state, &resolved, params.target, false)) {
+        const target = switch (try resolveWriteTarget(allocator, state, resolved, params.target, false)) {
             .ok => |t| t,
             .err_json => |ej| return ej,
         };
@@ -878,6 +1204,8 @@ pub fn dispatch(
         return switch (res) {
             .ok => |*o| blk: {
                 defer o.deinit(allocator);
+                state.invalidateConfigCache();
+                state.cache.invalidateAll();
                 break :blk makeOkJson(allocator, .{ .path = o.path });
             },
             .err => |e| blk: {
@@ -969,6 +1297,7 @@ pub fn dispatch(
         targs.* = .{
             .allocator = state.allocator,
             .io = state.io,
+            .state = state,
             .cfg = tcfg,
             .environ_map = state.environ_map,
             .op_id = alloc_op.op_id,
@@ -1024,4 +1353,21 @@ test "gui.service: config_flags, effective_config (79 keys), open_package_url ga
     const bad_pb = try dispatch(gpa, &st, "get_pkgbuild", .{ .name = "../evil" }, null);
     defer gpa.free(bad_pb);
     try std.testing.expect(std.mem.indexOf(u8, bad_pb, "\"invalid_name\"") != null);
+
+    // 5. buildBootSnapshot produces valid boot JSON with expected keys
+    var snap = try st.buildBootSnapshot(gpa);
+    defer snap.deinit(gpa);
+    try std.testing.expect(std.mem.indexOf(u8, snap.boot_json, "\"app_version\":") != null);
+    try std.testing.expect(std.mem.indexOf(u8, snap.boot_json, "\"debounce_ms\":") != null);
+
+    // 6. get_updates & get_stats warm cache and return identical payload on repeat call
+    const upd_first = try dispatch(gpa, &st, "get_updates", .{}, null);
+    defer gpa.free(upd_first);
+    const upd_second = try dispatch(gpa, &st, "get_updates", .{}, null);
+    defer gpa.free(upd_second);
+    try std.testing.expectEqualStrings(upd_first, upd_second);
+}
+
+test {
+    _ = cache_mod;
 }

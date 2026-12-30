@@ -8,7 +8,13 @@ import {
   searchReducer,
   type SearchState,
 } from "../state/searchReducer";
-import { cancelSearch, getConfigSummary, normalizeGuiError, startSearch } from "./ipc";
+import {
+  cancelSearch,
+  getConfigSummary,
+  normalizeGuiError,
+  readBootSnapshot,
+  startSearch,
+} from "./ipc";
 import type { ConfigSummary, GuiError, SearchFilters, SourceChoice } from "../types";
 
 export interface UseSearch {
@@ -33,7 +39,7 @@ export function useSearch(): UseSearch {
   const [state, dispatch] = useReducer(searchReducer, initialSearchState);
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<SearchFilters>(emptyFilters);
-  const [summary, setSummary] = useState<ConfigSummary | null>(null);
+  const [summary, setSummary] = useState<ConfigSummary | null>(() => readBootSnapshot());
   /** bumped by the settings screen after a config write → summary refetch */
   const [reloadSummaryFlag, setReloadSummaryFlag] = useState(0);
   const reloadSummary = useCallback(() => setReloadSummaryFlag((n) => n + 1), []);
@@ -43,6 +49,9 @@ export function useSearch(): UseSearch {
   const pending = useRef(false);
 
   useEffect(() => {
+    // On initial mount, if the Zig host already injected window.__PAKMAP_BOOT__,
+    // skip the redundant startup RPC; subsequent settings writes still refetch.
+    if (reloadSummaryFlag === 0 && readBootSnapshot() !== null) return;
     let alive = true;
     const fetchSummary = () => {
       getConfigSummary()

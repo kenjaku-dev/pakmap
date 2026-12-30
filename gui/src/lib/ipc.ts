@@ -4,7 +4,7 @@
 // false and the mock module is tree-shaken out of the bundle.
 import * as realGateway from "./zigGateway";
 import * as mockGateway from "./mockIpc";
-import { normalizeGuiError } from "./zigGateway";
+import { normalizeGuiError, type BootSnapshot } from "./zigGateway";
 import type {
   AppImageEntry,
   ConfigFlags,
@@ -25,7 +25,7 @@ import type {
 
 export type SearchEventSink = (event: SearchEvent) => void;
 export { normalizeGuiError };
-export type { GuiError };
+export type { BootSnapshot, GuiError };
 
 const MOCK = import.meta.env.VITE_PAKMAP_MOCK_IPC === "1";
 const gw = MOCK ? mockGateway : realGateway;
@@ -169,6 +169,16 @@ export function openPackageUrl(name: string, url: string): Promise<void> {
 /** Tray "Check for updates" → app switches to the Updates tab. */
 export function onTrayCheckUpdates(handler: () => void): Promise<() => void> {
   return gw.onTrayCheckUpdates(handler);
+}
+
+/** Async background boot-maintenance note push (arrives off the critical boot path). */
+export function onMaintenanceNote(handler: (note: string) => void): () => void {
+  return gw.onMaintenanceNote(handler);
+}
+
+/** Synchronous inline boot snapshot injected into index.html by `pakmap-gui` Zig host. */
+export function readBootSnapshot(): BootSnapshot | null {
+  return gw.readBootSnapshot();
 }
 
 /** normalizeGuiError is re-exported above — shared by both gateways. */

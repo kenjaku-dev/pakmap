@@ -1,14 +1,16 @@
 //! Isolated desktop host adapter over `webui-dev/pure-zig-webui` (`pakmap-gui`).
-//! Serves embedded `gui/dist/` assets with D1 theme override injection + `webui.js`,
-//! strict loopback capability tokens, `X-Content-Type-Options: nosniff`, concurrent
-//! `pakmap_rpc` calls into `gui/service.zig`, JS event push for streaming search/ops,
-//! and the `PAKMAP_GUI_SMOKE_MS` / `PAKMAP_GUI_FPBUDGET_MS` boot smoke contract.
+//! Serves pre-rendered embedded `gui/dist/` assets with D1 theme override + inline
+//! `window.__PAKMAP_BOOT__` snapshot + `webui.js`, persistent warm browser profile
+//! (`~/.cache/pakmap/webui-profile`), async background boot maintenance, strict
+//! loopback capability tokens, concurrent `pakmap_rpc` dispatch into `gui/service.zig`,
+//! JS event push for streaming search/ops/maintenance, and the `PAKMAP_GUI_SMOKE_MS`
+//! / `PAKMAP_GUI_FPBUDGET_MS` boot smoke contract.
 const std = @import("std");
 const Io = std.Io;
 const linux = std.os.linux;
 const webui = @import("webui");
 const gui_assets = @import("gui_assets");
-const settings = @import("../settings/mod.zig");
+const safety_fs = @import("../safety/fs.zig");
 const service = @import("service.zig");
 
 const RpcWireCall = struct {
@@ -21,14 +23,14 @@ const HostCtx = struct {
     io: Io,
     state: *service.GuiState,
     window: webui.Window,
-    theme_override: ?[]u8 = null,
+    rendered_index_html: ?[]u8 = null,
     boot_ns: i128,
     smoke_ipc_seen: std.atomic.Value(bool) = .init(false),
     smoke_first_ipc_ms: std.atomic.Value(u64) = .init(0),
     push_mutex: Io.Mutex = .init,
 
     fn deinit(self: *HostCtx) void {
-        if (self.theme_override) |t| self.allocator.free(t);
+        if (self.rendered_index_html) |h| self.allocator.free(h);
     }
 
     fn emitPush(raw_ctx: ?*anyopaque, event_name: []const u8, payload_json: []const u8) void {
@@ -57,6 +59,79 @@ fn findAsset(path: []const u8) ?gui_assets.Asset {
     return null;
 }
 
+/// Pre-render `index.html` ONCE at boot so serving `/` does zero allocations/scanning:
+/// rewrites Vite's bare `crossorigin` to `crossorigin="use-credentials"`, injects
+/// `window.__PAKMAP_THEME_OVERRIDE` (when set), `window.__PAKMAP_BOOT__` (eliminating
+/// startup IPC waterfalls), and `<script src="webui.js"></script>`.
+fn prebuildIndexHtml(
+    allocator: std.mem.Allocator,
+    theme_override: ?[]const u8,
+    boot_json: []const u8,
+) !?[]u8 {
+    const asset = findAsset("index.html") orelse return null;
+
+    const html_owned = try std.mem.replaceOwned(
+        u8,
+        allocator,
+        asset.bytes,
+        " crossorigin ",
+        " crossorigin=\"use-credentials\" ",
+    );
+    defer allocator.free(html_owned);
+
+    const head_open_idx = std.mem.indexOf(u8, html_owned, "<head>");
+    const head_close_idx = std.mem.indexOf(u8, html_owned, "</head>");
+    if (head_open_idx == null or head_close_idx == null or head_open_idx.? >= head_close_idx.?) {
+        return try allocator.dupe(u8, html_owned);
+    }
+
+    const after_head = head_open_idx.? + "<head>".len;
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    errdefer out.deinit();
+
+    try out.writer.writeAll(html_owned[0..after_head]);
+    try out.writer.writeAll("<script>");
+    if (theme_override) |ov| {
+        try out.writer.print("window.__PAKMAP_THEME_OVERRIDE={f};", .{std.json.fmt(ov, .{})});
+    }
+    try out.writer.print("window.__PAKMAP_BOOT__={s};</script>", .{boot_json});
+    try out.writer.writeAll("<script src=\"webui.js\"></script>");
+    try out.writer.writeAll(html_owned[after_head..]);
+    return try out.toOwnedSlice();
+}
+
+/// Resolve and privately initialize `~/.cache/pakmap/webui-profile` so subsequent
+/// launches reuse warm browser SQLite/V8/shader caches instead of cold-initializing
+/// a brand-new ephemeral profile on every start.
+fn resolvePersistentProfileDir(
+    allocator: std.mem.Allocator,
+    environ_map: *const std.process.Environ.Map,
+) ?[]u8 {
+    if (environ_map.get("PAKMAP_GUI_EPHEMERAL_PROFILE") != null) return null;
+    const base: []const u8 = if (environ_map.get("XDG_CACHE_HOME")) |xdg| blk: {
+        const t = std.mem.trim(u8, xdg, " \t\r\n");
+        if (t.len > 0) break :blk t;
+        break :blk "";
+    } else "";
+
+    const pakmap_cache = if (base.len > 0)
+        std.fs.path.join(allocator, &.{ base, "pakmap" }) catch return null
+    else blk: {
+        const home = environ_map.get("HOME") orelse return null;
+        if (home.len == 0) return null;
+        break :blk std.fs.path.join(allocator, &.{ home, ".cache", "pakmap" }) catch return null;
+    };
+    defer allocator.free(pakmap_cache);
+
+    safety_fs.createPrivateDir(allocator, pakmap_cache) catch return null;
+    const profile_dir = std.fs.path.join(allocator, &.{ pakmap_cache, "webui-profile" }) catch return null;
+    safety_fs.createPrivateDir(allocator, profile_dir) catch {
+        allocator.free(profile_dir);
+        return null;
+    };
+    return profile_dir;
+}
+
 fn serveEmbeddedAsset(
     path: []const u8,
     _: *const webui.Request,
@@ -79,40 +154,15 @@ fn serveEmbeddedAsset(
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'",
         );
-
-        // Rewrite Vite's bare `crossorigin` (= anonymous, omits cookies) to
-        // `crossorigin="use-credentials"` so pure-zig-webui's loopback session cookie
-        // is attached to ES module & stylesheet fetches.
-        const html_owned = try std.mem.replaceOwned(u8, host.allocator, asset.bytes, " crossorigin ", " crossorigin=\"use-credentials\" ");
-        defer host.allocator.free(html_owned);
-
-        // Inject D1 `[gui] theme` override before the inline theme-bootstrap script,
-        // and `<script src="webui.js"></script>` right before `</head>`.
-        const html = html_owned;
-        const head_open_idx = std.mem.indexOf(u8, html, "<head>");
-        const head_close_idx = std.mem.indexOf(u8, html, "</head>");
-        if (head_open_idx != null and head_close_idx != null and head_open_idx.? < head_close_idx.?) {
-            const after_head = head_open_idx.? + "<head>".len;
-            try response.write(html[0..after_head]);
-            if (host.theme_override) |ov| {
-                const ov_script = try std.fmt.allocPrint(
-                    host.allocator,
-                    "<script>window.__PAKMAP_THEME_OVERRIDE={f};</script>",
-                    .{std.json.fmt(ov, .{})},
-                );
-                defer host.allocator.free(ov_script);
-                try response.write(ov_script);
-            }
-            try response.write("<script src=\"webui.js\"></script>");
-            try response.write(html[after_head..]);
+        if (host.rendered_index_html) |pre| {
+            try response.write(pre);
             return;
         }
-        try response.write(html);
+        try response.write(asset.bytes);
         return;
-    } else {
-        try response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     }
 
+    try response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     try response.write(asset.bytes);
 }
 
@@ -220,19 +270,25 @@ pub fn runGui(
     const fp_budget_ms = parseEnvU64(environ_map, "PAKMAP_GUI_FPBUDGET_MS");
     const dev_url = environ_map.get("PAKMAP_GUI_DEV_URL");
 
-    var state = try service.GuiState.init(allocator, io, cli_cfg, environ_map, smoke_ms == null);
+    // Do NOT run synchronous boot maintenance on the critical startup path;
+    // it is spawned asynchronously right after the window opens.
+    var state = try service.GuiState.init(allocator, io, cli_cfg, environ_map, false);
     defer state.deinit();
 
-    // Resolve optional D1 `[gui] theme` override before opening window
-    var theme_override: ?[]u8 = null;
-    if (settings.resolve(allocator, io, cli_cfg, environ_map)) |res_val| {
-        var res = res_val;
-        defer res.deinit(allocator);
-        if (res.config.gui.theme) |gt| {
-            const trimmed = std.mem.trim(u8, gt, " \t\r\n");
-            if (trimmed.len > 0) theme_override = try allocator.dupe(u8, trimmed);
-        }
-    } else |_| {}
+    // Resolve config ONCE at boot, warm the config cache, and pre-render index.html.
+    var snap = try state.buildBootSnapshot(allocator);
+    defer snap.deinit(allocator);
+
+    const rendered_index = if (dev_url == null)
+        try prebuildIndexHtml(allocator, snap.theme_override, snap.boot_json)
+    else
+        null;
+
+    const profile_dir = if (smoke_ms == null)
+        resolvePersistentProfileDir(allocator, environ_map)
+    else
+        null;
+    defer if (profile_dir) |p| allocator.free(p);
 
     var app = webui.App.init(allocator, .{});
     defer app.deinit();
@@ -242,7 +298,7 @@ pub fn runGui(
         .io = io,
         .state = &state,
         .window = undefined,
-        .theme_override = theme_override,
+        .rendered_index_html = rendered_index,
         .boot_ns = boot_ns,
     };
     defer host.deinit();
@@ -254,9 +310,10 @@ pub fn runGui(
 
     const window = try app.createWindow(.{
         .content = content,
-        .size = .{ .width = 1220, .height = 800 },
+        .size = .{ .width = 1280, .height = 820 },
         .center = true,
         .hide = smoke_ms != null,
+        .profile_directory = profile_dir,
         .event_mode = .concurrent,
     });
     host.window = window;
@@ -301,6 +358,12 @@ pub fn runGui(
         if (smoke_ms != null) return 3;
         return err;
     };
+
+    // Launch maintenance runs off the critical startup path and pushes its note when done.
+    if (smoke_ms == null) {
+        const emitter: service.EventEmitter = .{ .emit = HostCtx.emitPush, .ctx = &host };
+        state.spawnBootMaintenance(emitter);
+    }
 
     try running.wait();
     return if (smoke_ms != null) smoke_exit.load(.acquire) else 0;

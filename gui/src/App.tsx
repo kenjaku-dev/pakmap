@@ -1,9 +1,18 @@
-// App — v0.13 desktop shell: unified top bar (Brand + Tabs + Command Palette +
-// Settings + Theme), staged Master-Detail Search with sort & collapsible legs,
-// Updates with forced refresh & interactive orphans, News, AppImages, and a
-// Ctrl+K Command Palette. Operations flow through ConfirmDialog → useOps → OpsBanner.
-import { Command } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+// App — flagship desktop shell: collapsible Navigation Rail (with live updates
+// badge), unified single-row top bar (inline Search on desktop), SWR-cached
+// secondary workspaces, virtualized StagedResults, resizable split DetailPane
+// with clickable dependencies, 5 WCAG AA themes/palettes, and Ctrl+K Palette.
+import { Command, Palette, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { kbd } from "./components/kbd";
 import { ErrorCard } from "./components/ErrorCard";
 import { FilterBar } from "./components/FilterBar";
@@ -17,31 +26,105 @@ import { Tabs } from "./components/Tabs";
 import { TABS, type TabId } from "./lib/tabs";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { BrandMark } from "./components/BrandMark";
-import { UpdatesScreen } from "./components/UpdatesScreen";
-import { NewsScreen } from "./components/NewsScreen";
-import { AppImageScreen } from "./components/AppImageScreen";
-import { SettingsScreen } from "./components/SettingsScreen";
-import { CommandPalette, type PaletteCommand } from "./components/CommandPalette";
+import type { PaletteCommand } from "./components/CommandPalette";
 import { useSettings } from "./lib/useSettings";
 import { ModalDialog } from "./components/dialog";
 import { flattenRows, type SortOrder } from "./state/searchReducer";
 import { useSearch } from "./lib/useSearch";
 import { useOps } from "./lib/useOps";
-import { useTheme } from "./lib/useTheme";
+import { DARK_PALETTES, useTheme } from "./lib/useTheme";
 import { primaryPackageAction } from "./lib/packageActions";
+import {
+  clearRecentSearches,
+  invalidateScreenCache,
+  pushRecentSearch,
+  readRecentSearches,
+  setCached,
+} from "./lib/screenCache";
 import {
   getConfigFlags,
   getMaintenanceNote,
+  getUpdates,
   mainWindowReady,
+  onMaintenanceNote,
   onTrayCheckUpdates,
+  readBootSnapshot,
 } from "./lib/ipc";
 import type { LegStage, OpRequest, RowRef } from "./types";
 
+// Code-split secondary workspaces & overlays so cold startup only parses Search + Shell.
+const loadUpdatesScreen = () => import("./components/UpdatesScreen");
+const loadNewsScreen = () => import("./components/NewsScreen");
+const loadAppImageScreen = () => import("./components/AppImageScreen");
+const loadSettingsScreen = () => import("./components/SettingsScreen");
+const loadCommandPalette = () => import("./components/CommandPalette");
+
+const UpdatesScreen = lazy(() => loadUpdatesScreen().then((m) => ({ default: m.UpdatesScreen })));
+const NewsScreen = lazy(() => loadNewsScreen().then((m) => ({ default: m.NewsScreen })));
+const AppImageScreen = lazy(() => loadAppImageScreen().then((m) => ({ default: m.AppImageScreen })));
+const SettingsScreen = lazy(() => loadSettingsScreen().then((m) => ({ default: m.SettingsScreen })));
+const CommandPalette = lazy(() => loadCommandPalette().then((m) => ({ default: m.CommandPalette })));
+
+const RAIL_COLLAPSED_KEY = "pakmap-rail-collapsed";
+const DETAIL_WIDTH_KEY = "pakmap-detail-width";
+
+function readDetailWidth(): number {
+  try {
+    const n = Number(localStorage.getItem(DETAIL_WIDTH_KEY));
+    if (Number.isFinite(n) && n >= 320 && n <= 640) return n;
+  } catch {
+    /* ignore */
+  }
+  return 400;
+}
+
+function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(min-width: 768px)").matches
+      : true,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onChange = () => setDesktop(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return desktop;
+}
+
+function ScreenFallback() {
+  return (
+    <div className="mx-auto max-w-4xl space-y-3 p-6" aria-busy="true">
+      <div className="skeleton h-6 w-40 rounded-md" />
+      <div className="skeleton h-20 w-full rounded-xl" />
+      <div className="skeleton h-12 w-full rounded-lg" />
+      <div className="skeleton h-12 w-5/6 rounded-lg" />
+    </div>
+  );
+}
+
 export default function App() {
+  const isDesktop = useIsDesktop();
   const search = useSearch();
+  const deferredSearchState = useDeferredValue(search.state);
   const ops = useOps();
   const theme = useTheme();
+
   const [tab, setTab] = useState<TabId>("search");
+  const [railCollapsed, setRailCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(RAIL_COLLAPSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [detailWidth, setDetailWidth] = useState<number>(() => readDetailWidth());
+  const [updatesBadge, setUpdatesBadge] = useState<number | null>(null);
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => readRecentSearches());
+
   const [sort, setSort] = useState<SortOrder>("relevance");
   const [collapsed, setCollapsed] = useState<Partial<Record<LegStage, boolean>>>({});
   const [selection, setSelection] = useState<RowRef | null>(null);
@@ -49,13 +132,10 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pending, setPending] = useState<{ req: OpRequest; spec: ConfirmSpec } | null>(null);
-  const [readonly, setReadonly] = useState(false);
+  const [readonly, setReadonly] = useState(() => readBootSnapshot()?.readonly ?? false);
   const [toast, setToast] = useState<string | null>(null);
-  // v0.10.3 deferred phase: the launch prune's honest note (None = off /
-  // nothing pruned). Transient like the TUI boot status: cleared on the
-  // first search, so the next status line owns the stripe again.
   const [maintenanceNote, setMaintenanceNote] = useState<string | null>(null);
-  // settings controller must survive the overlay (its writes patch App live)
+
   const settingsCtl = useSettings(() => {
     void getConfigFlags().then((f) => setReadonly(f.readonly));
     search.reloadSummary();
@@ -66,45 +146,129 @@ export default function App() {
     window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 1800);
   }, []);
 
+  const toggleRail = useCallback(() => {
+    setRailCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(RAIL_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+
+  // Resizable split handle pointer drag (desktop >= 1020px container)
+  const draggingRef = useRef(false);
+  const startDetailResize = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      draggingRef.current = true;
+      const startX = e.clientX;
+      const startW = detailWidth;
+      const onMove = (ev: PointerEvent) => {
+        if (!draggingRef.current) return;
+        const next = Math.max(320, Math.min(640, startW + (startX - ev.clientX)));
+        setDetailWidth(next);
+      };
+      const onUp = () => {
+        draggingRef.current = false;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        setDetailWidth((cur) => {
+          try {
+            localStorage.setItem(DETAIL_WIDTH_KEY, String(Math.round(cur)));
+          } catch {
+            /* ignore */
+          }
+          return cur;
+        });
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [detailWidth],
+  );
+
   useEffect(() => {
     let live = true;
+    const hasBoot = readBootSnapshot() !== null;
+    // Always issue getConfigFlags once at mount (boot-smoke contract + live sync).
     getConfigFlags().then((f) => {
       if (live) setReadonly(f.readonly);
     });
-    // v0.10.3 deferred phase: fetch the launch-maintenance note once at
-    // mount — the backend computed it during boot. A failed fetch degrades
-    // to no note (boot honesty, never a crash).
-    getMaintenanceNote()
-      .then((n) => {
-        if (live && n) setMaintenanceNote(n);
-      })
-      .catch(() => {});
-    // v0.9.1 §4 splash: this mount is the "webview JS runs" proof — reveal
-    // the main window + close the splash here. Fire-and-forget: failure
-    // leaves the Rust fallback timer to reveal the window anyway.
-    void mainWindowReady().catch(() => {});
+    const unlistenMaint = onMaintenanceNote((note) => {
+      if (live && note) setMaintenanceNote(note);
+    });
+    if (!hasBoot) {
+      getMaintenanceNote()
+        .then((n) => {
+          if (live && n) setMaintenanceNote(n);
+        })
+        .catch(() => {});
+      void mainWindowReady().catch(() => {});
+    }
+
+    // Warm lazy chunks & background update count during idle time (off critical boot path).
+    const preload = () => {
+      void loadUpdatesScreen();
+      void loadNewsScreen();
+      void loadAppImageScreen();
+      void loadSettingsScreen();
+      void loadCommandPalette();
+      if (import.meta.env.MODE !== "test") {
+        void getUpdates(false)
+          .then((u) => {
+            if (!live) return;
+            setCached("updates", u);
+            setUpdatesBadge(u.repo.length + u.aur.length);
+          })
+          .catch(() => {});
+      }
+    };
+    const idleId =
+      typeof window.requestIdleCallback === "function"
+        ? window.requestIdleCallback(preload, { timeout: 1800 })
+        : window.setTimeout(preload, 900);
     return () => {
       live = false;
+      unlistenMaint();
+      if (typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      } else {
+        window.clearTimeout(idleId);
+      }
     };
   }, []);
 
-  // The note rides only the boot status: the first search's live "found so
-  // far" line replaces it (TUI parity — the next status update owns the
-  // line).
+  // Invalidate client SWR caches whenever a mutating operation completes successfully.
+  const lastOpIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    const op = ops.state.op;
+    if (op && op.status === "ok" && lastOpIdRef.current !== op.id) {
+      lastOpIdRef.current = op.id;
+      invalidateScreenCache(["updates", "stats"]);
+    }
+  }, [ops.state.op]);
+
+  // Record completed non-empty searches in Recent Searches history.
+  useEffect(() => {
+    if (search.state.done && search.state.query.trim().length >= 2) {
+      setRecentSearches(pushRecentSearch(search.state.query));
+    }
+  }, [search.state.done, search.state.query]);
+
+  // Clear launch maintenance note once the user initiates their first search.
   useEffect(() => {
     if (!search.state.done) setMaintenanceNote(null);
   }, [search.state.done]);
 
-  // v0.9 system tray: the tray's "Check for updates" menu item emits one
-  // event; switching tabs re-mounts UpdatesScreen, which fetches on mount —
-  // no extra refresh plumbing. The facade keeps the Tauri event API out of
-  // the component tree (mock: no-op unlisten in browser E2E).
   useEffect(() => {
     let live = true;
     let unlisten: (() => void) | null = null;
     void onTrayCheckUpdates(() => setTab("updates")).then((u) => {
       if (live) unlisten = u;
-      else u(); // component torn down before it armed → dispose immediately
+      else u();
     });
     return () => {
       live = false;
@@ -114,12 +278,11 @@ export default function App() {
 
   const opBusy = ops.state.op !== null && ops.state.op.status === "running";
 
-  // Fresh generation ⇒ the old selection belongs to a torn-down list.
   useEffect(() => setSelection(null), [search.state.generation]);
 
   const rows = useMemo(
-    () => flattenRows(search.state, sort, collapsed),
-    [search.state, sort, collapsed],
+    () => flattenRows(deferredSearchState, sort, collapsed),
+    [deferredSearchState, sort, collapsed],
   );
 
   const picked = useMemo<Selection | null>(() => {
@@ -144,23 +307,28 @@ export default function App() {
     setCollapsed((prev) => ({ ...prev, [leg]: !prev[leg] }));
   }, []);
 
-  // Central op entry: App shows the confirm, then dispatches to useOps.
   const requestAction = useCallback((req: OpRequest, spec: ConfirmSpec) => {
     setPending({ req, spec });
   }, []);
 
-  // Selection highlight scrolls into view; focus stays in the search input
-  // (palette behavior) and AT picks the row up via the listbox's
-  // aria-activedescendant.
+  const searchForTerm = useCallback(
+    (term: string) => {
+      setTab("search");
+      search.setQuery(term);
+      window.setTimeout(() => search.run(), 0);
+    },
+    [search],
+  );
+
   useEffect(() => {
     if (selection === null) return;
     const key = CSS.escape(`${selection.stage}/${selection.name}`);
     document.querySelector(`[data-rowkey="${key}"]`)?.scrollIntoView({ block: "nearest" });
   }, [selection]);
 
-  // Window-level hotkeys — Ctrl+K (command palette), "?" (shortcuts), "s"
-  // (settings) and 1–4 (areas) are global; "/", arrows, j/k, i, c, Enter, Esc
-  // operate on the Search tab. While Settings is open, it owns Escape.
+  // Window-level hotkeys — Ctrl+K (command palette), Ctrl+T (cycle dark palette),
+  // "?" (shortcuts), "s" (settings) and 1–4 (areas) are global; "/", arrows,
+  // j/k, i, c, Enter, Esc operate on Search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (settingsOpen) {
@@ -174,6 +342,12 @@ export default function App() {
         e.preventDefault();
         e.stopPropagation();
         setPaletteOpen((open) => !open);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "t" && theme.resolved === "dark") {
+        e.preventDefault();
+        e.stopPropagation();
+        theme.cyclePalette();
         return;
       }
       if (e.key === "?") {
@@ -237,7 +411,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move, selection, picked, tab, settingsOpen, readonly, opBusy, requestAction, flashToast]);
+  }, [move, selection, picked, tab, settingsOpen, readonly, opBusy, requestAction, flashToast, theme]);
 
   const confirmRequested = useCallback(() => {
     if (pending === null) return;
@@ -264,6 +438,19 @@ export default function App() {
     }),
     [search],
   );
+
+  const updatesApi = useMemo(
+    () => ({
+      requestAction,
+      readonly,
+      onInspectOrphans: inspectOrphansInSearch,
+      onCountChange: setUpdatesBadge,
+    }),
+    [requestAction, readonly, inspectOrphansInSearch],
+  );
+
+  const currentPaletteLabel =
+    DARK_PALETTES.find((p) => p.id === theme.palette)?.label ?? "Tokyo Night";
 
   const paletteCommands = useMemo<PaletteCommand[]>(() => {
     const cmds: PaletteCommand[] = [
@@ -360,6 +547,17 @@ export default function App() {
         hint: theme.locked ? "Locked by [gui] theme in config" : undefined,
         run: () => theme.setMode("light"),
       },
+      ...DARK_PALETTES.map((p) => ({
+        id: `palette-${p.id}`,
+        label: `Dark palette: ${p.label}`,
+        category: "Appearance",
+        hint: theme.palette === p.id ? "Active dark palette" : "Synced with pakmap TUI",
+        run: () => {
+          theme.setPalette(p.id);
+          if (!theme.locked && theme.resolved === "light") theme.setMode("dark");
+          flashToast(`Palette: ${p.label}`);
+        },
+      })),
       {
         id: "open-shortcuts",
         label: "Show keyboard shortcuts",
@@ -369,165 +567,304 @@ export default function App() {
       },
     ];
     return cmds;
-  }, [search, readonly, opBusy, requestAction, theme]);
+  }, [search, readonly, opBusy, requestAction, theme, flashToast]);
+
+  const activeTabLabel = TABS.find((t) => t.id === tab)?.label ?? "Search";
 
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-card px-4">
-        <div className="flex items-center gap-2 select-none">
-          <BrandMark size={20} />
-          <h1 className="text-sm font-bold tracking-tight text-foreground">pakmap</h1>
-          <span className="sr-only">
-            {search.summary ? `version ${search.summary.app_version}` : "loading"}
-          </span>
-          <span className="shrink-0 rounded-md border border-border-subtle bg-card-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
-            {search.summary ? `v${search.summary.app_version}` : "…"}
-          </span>
-        </div>
-
-        <nav aria-label="Primary" className="ml-1">
-          <Tabs active={tab} onChange={setTab} />
-        </nav>
-
-        <div className="ml-auto flex items-center gap-1.5">
-          <button
-            type="button"
-            data-testid="open-palette"
-            title="Command palette (Ctrl+K)"
-            onClick={() => setPaletteOpen(true)}
-            className="hidden h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border-subtle bg-background/70 px-2 text-nano text-muted-foreground transition-colors hover:border-border hover:bg-card-muted hover:text-foreground md:flex"
-          >
-            <Command size={12} aria-hidden="true" />
-            <span>Commands</span>
-            <span
-              aria-hidden="true"
-              className="rounded bg-card-muted px-1 font-mono text-2xs text-muted-foreground"
-            >
-              Ctrl+K
-            </span>
-          </button>
-          <SettingsButton onOpen={() => setSettingsOpen(true)} />
-          <ThemeToggle
-            mode={theme.mode}
-            onChange={theme.setMode}
-            locked={theme.locked}
-            lockedReason={
-              theme.locked ? "locked by [gui] theme in the config — edit it in Settings" : undefined
-            }
-          />
-        </div>
-      </header>
-
-      {tab === "search" && (
-        <div
-          role="tabpanel"
-          id="panel-search"
-          aria-labelledby="tab-search"
-          className="flex min-h-0 flex-1 flex-col"
+    <div className="flex h-screen overflow-hidden bg-background text-foreground">
+      {/* Desktop Navigation Rail (>= 768px) */}
+      {isDesktop && (
+        <aside
+          aria-label="Workspace navigation"
+          className={`flex shrink-0 flex-col border-r border-border bg-rail transition-[width] duration-150 ${
+            railCollapsed ? "w-15" : "w-48"
+          }`}
         >
-          <div className="flex items-center gap-4 border-b border-border-subtle bg-card/80 px-4 py-2.5">
-            <SearchField
-              value={search.query}
-              onInput={search.setQuery}
-              onSubmit={search.run}
-              onClear={search.clear}
-            />
+          <div
+            className={`flex h-12 shrink-0 items-center border-b border-border-subtle ${
+              railCollapsed ? "justify-center px-2" : "justify-between gap-2 px-3"
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2 select-none">
+              <BrandMark size={20} />
+              {!railCollapsed && (
+                <>
+                  <h1 className="truncate text-sm font-bold tracking-tight text-foreground">
+                    pakmap
+                  </h1>
+                  <span className="shrink-0 rounded-md border border-border-subtle bg-card px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+                    {search.summary ? `v${search.summary.app_version}` : "…"}
+                  </span>
+                </>
+              )}
+              <span className="sr-only">
+                {search.summary ? `version ${search.summary.app_version}` : "loading"}
+              </span>
+            </div>
+            {!railCollapsed && (
+              <button
+                type="button"
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                onClick={toggleRail}
+                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground"
+              >
+                <PanelLeftClose size={14} aria-hidden="true" />
+              </button>
+            )}
           </div>
 
-          <FilterBar
-            filters={search.filters}
-            sort={sort}
-            flatpakAvailable={search.summary?.flatpak_enabled ?? true}
-            onSource={search.setSource}
-            onToggle={search.toggle}
-            onSort={setSort}
-          />
-
-          {search.state.error !== null && (
-            <ErrorCard
-              code={search.state.error.code}
-              message={search.state.error.message}
-              hint={search.state.error.hint}
+          <nav aria-label="Primary" className="flex-1 overflow-y-auto p-2">
+            <Tabs
+              active={tab}
+              onChange={setTab}
+              orientation="vertical"
+              collapsed={railCollapsed}
+              updatesBadge={updatesBadge}
             />
+          </nav>
+
+          <div className="flex flex-col gap-1.5 border-t border-border-subtle p-2">
+            {railCollapsed && (
+              <button
+                type="button"
+                aria-label="Expand sidebar"
+                title="Expand sidebar"
+                onClick={toggleRail}
+                className="flex h-8 w-full cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground"
+              >
+                <PanelLeftOpen size={14} aria-hidden="true" />
+              </button>
+            )}
+            {theme.resolved === "dark" && (
+              <button
+                type="button"
+                aria-label={railCollapsed ? `Cycle dark palette (${currentPaletteLabel})` : undefined}
+                title={`Dark palette: ${currentPaletteLabel} (Ctrl+T)`}
+                onClick={() => {
+                  theme.cyclePalette();
+                  const idx = DARK_PALETTES.findIndex((p) => p.id === theme.palette);
+                  const next = DARK_PALETTES[(idx + 1) % DARK_PALETTES.length]!;
+                  flashToast(`Palette: ${next.label}`);
+                }}
+                className={`flex h-8 cursor-pointer items-center rounded-lg border border-border-subtle bg-card/70 text-nano text-muted-foreground transition-colors hover:border-border hover:bg-card-muted hover:text-foreground ${
+                  railCollapsed ? "justify-center px-1" : "gap-2 px-2.5"
+                }`}
+              >
+                <Palette size={13} aria-hidden="true" className="shrink-0 text-accent-tertiary" />
+                {!railCollapsed && <span className="truncate">{currentPaletteLabel}</span>}
+              </button>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* Main Content Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border bg-card px-3.5">
+          {!isDesktop && (
+            <>
+              <div className="flex items-center gap-2 select-none">
+                <BrandMark size={20} />
+                <h1 className="text-sm font-bold tracking-tight text-foreground">pakmap</h1>
+                <span className="sr-only">
+                  {search.summary ? `version ${search.summary.app_version}` : "loading"}
+                </span>
+                <span className="shrink-0 rounded-md border border-border-subtle bg-card-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+                  {search.summary ? `v${search.summary.app_version}` : "…"}
+                </span>
+              </div>
+              <nav aria-label="Primary" className="ml-1">
+                <Tabs active={tab} onChange={setTab} updatesBadge={updatesBadge} />
+              </nav>
+            </>
           )}
 
-          <main
-            className="@container relative flex min-h-0 flex-1 overflow-hidden"
-            aria-label="Search results"
-          >
-            <StagedResults
-              state={search.state}
-              sort={sort}
-              collapsed={collapsed}
-              onToggleCollapse={toggleCollapse}
-              selected={selection}
-              onSelect={setSelection}
-              emptyActions={emptyActions}
-            />
+          {isDesktop && tab === "search" && (
+            <div className="min-w-0 flex-1 max-w-2xl">
+              <SearchField
+                value={search.query}
+                onInput={search.setQuery}
+                onSubmit={search.run}
+                onClear={search.clear}
+              />
+            </div>
+          )}
 
-            {picked !== null && (
-              <div className="@min-[1020px]:static absolute inset-y-0 right-0 z-10 @min-[1020px]:w-[min(25rem,42%)] w-85 max-w-full shadow-lg">
-                <DetailPane
-                  selection={picked}
-                  actions={{ readonly, busy: opBusy, onAction: requestAction }}
-                  onClose={() => setSelection(null)}
+          {isDesktop && tab !== "search" && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-foreground">{activeTabLabel}</span>
+              <span className="text-2xs text-muted-foreground">· press 1 for Search</span>
+            </div>
+          )}
+
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="open-palette"
+              title="Command palette (Ctrl+K)"
+              onClick={() => setPaletteOpen(true)}
+              className="hidden h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-background/70 px-2.5 text-nano text-muted-foreground transition-colors hover:border-border hover:bg-card-muted hover:text-foreground md:flex"
+            >
+              <Command size={12} aria-hidden="true" />
+              <span>Commands</span>
+              <span
+                aria-hidden="true"
+                className="rounded bg-card-muted px-1 font-mono text-2xs text-muted-foreground"
+              >
+                Ctrl+K
+              </span>
+            </button>
+            <SettingsButton onOpen={() => setSettingsOpen(true)} />
+            <ThemeToggle
+              mode={theme.mode}
+              onChange={theme.setMode}
+              locked={theme.locked}
+              lockedReason={
+                theme.locked ? "locked by [gui] theme in the config — edit it in Settings" : undefined
+              }
+            />
+          </div>
+        </header>
+
+        {tab === "search" && (
+          <div
+            role="tabpanel"
+            id="panel-search"
+            aria-labelledby="tab-search"
+            className="flex min-h-0 flex-1 flex-col"
+          >
+            {!isDesktop && (
+              <div className="flex items-center gap-4 border-b border-border-subtle bg-card/80 px-4 py-2">
+                <SearchField
+                  value={search.query}
+                  onInput={search.setQuery}
+                  onSubmit={search.run}
+                  onClear={search.clear}
                 />
               </div>
             )}
 
-            {picked !== null && (
-              <button
-                type="button"
-                className="@min-[1020px]:hidden absolute inset-0 z-[5] bg-black/40"
-                aria-label="Close detail overlay"
-                tabIndex={-1}
-                onClick={() => setSelection(null)}
+            <FilterBar
+              filters={search.filters}
+              sort={sort}
+              flatpakAvailable={search.summary?.flatpak_enabled ?? true}
+              onSource={search.setSource}
+              onToggle={search.toggle}
+              onSort={setSort}
+            />
+
+            {search.state.error !== null && (
+              <ErrorCard
+                code={search.state.error.code}
+                message={search.state.error.message}
+                hint={search.state.error.hint}
               />
             )}
-          </main>
-        </div>
-      )}
 
-      {tab === "updates" && (
-        <div
-          role="tabpanel"
-          id="panel-updates"
-          aria-labelledby="tab-updates"
-          className="min-h-0 flex-1 overflow-hidden"
-        >
-          <UpdatesScreen
-            api={{ requestAction, readonly, onInspectOrphans: inspectOrphansInSearch }}
-          />
-        </div>
-      )}
+            <main
+              className="@container relative flex min-h-0 flex-1 overflow-hidden"
+              aria-label="Search results"
+            >
+              <StagedResults
+                state={deferredSearchState}
+                sort={sort}
+                collapsed={collapsed}
+                onToggleCollapse={toggleCollapse}
+                selected={selection}
+                onSelect={setSelection}
+                emptyActions={emptyActions}
+                recentSearches={recentSearches}
+                onPickRecent={searchForTerm}
+                onClearRecent={() => {
+                  clearRecentSearches();
+                  setRecentSearches([]);
+                }}
+              />
 
-      {tab === "news" && (
-        <div
-          role="tabpanel"
-          id="panel-news"
-          aria-labelledby="tab-news"
-          className="min-h-0 flex-1 overflow-hidden"
-        >
-          <NewsScreen />
-        </div>
-      )}
+              {picked !== null && (
+                <div
+                  className="@min-[1020px]:static absolute inset-y-0 right-0 z-10 flex w-85 max-w-full shadow-lg @min-[1020px]:w-[var(--detail-w)] @min-[1020px]:shadow-none"
+                  style={{ "--detail-w": `${detailWidth}px` } as React.CSSProperties}
+                >
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize package detail panel"
+                    title="Drag to resize detail pane"
+                    onPointerDown={startDetailResize}
+                    className="hidden w-1.5 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-accent-secondary/50 @min-[1020px]:block"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <DetailPane
+                      selection={picked}
+                      actions={{ readonly, busy: opBusy, onAction: requestAction }}
+                      onClose={() => setSelection(null)}
+                      onPickDep={searchForTerm}
+                    />
+                  </div>
+                </div>
+              )}
 
-      {tab === "appimages" && (
-        <div
-          role="tabpanel"
-          id="panel-appimages"
-          aria-labelledby="tab-appimages"
-          className="min-h-0 flex-1 overflow-hidden"
-        >
-          <AppImageScreen />
-        </div>
-      )}
+              {picked !== null && (
+                <button
+                  type="button"
+                  className="@min-[1020px]:hidden absolute inset-0 z-[5] bg-black/40"
+                  aria-label="Close detail overlay"
+                  tabIndex={-1}
+                  onClick={() => setSelection(null)}
+                />
+              )}
+            </main>
+          </div>
+        )}
 
-      {ops.state.op !== null && (
-        <OpsBanner ops={ops.state} onCancel={() => void ops.cancel()} onDismiss={dismissOp} />
-      )}
+        {tab === "updates" && (
+          <div
+            role="tabpanel"
+            id="panel-updates"
+            aria-labelledby="tab-updates"
+            className="min-h-0 flex-1 overflow-hidden"
+          >
+            <Suspense fallback={<ScreenFallback />}>
+              <UpdatesScreen api={updatesApi} />
+            </Suspense>
+          </div>
+        )}
 
-      <StatusStripe state={search.state} maintenanceNote={maintenanceNote} />
+        {tab === "news" && (
+          <div
+            role="tabpanel"
+            id="panel-news"
+            aria-labelledby="tab-news"
+            className="min-h-0 flex-1 overflow-hidden"
+          >
+            <Suspense fallback={<ScreenFallback />}>
+              <NewsScreen />
+            </Suspense>
+          </div>
+        )}
+
+        {tab === "appimages" && (
+          <div
+            role="tabpanel"
+            id="panel-appimages"
+            aria-labelledby="tab-appimages"
+            className="min-h-0 flex-1 overflow-hidden"
+          >
+            <Suspense fallback={<ScreenFallback />}>
+              <AppImageScreen />
+            </Suspense>
+          </div>
+        )}
+
+        {ops.state.op !== null && (
+          <OpsBanner ops={ops.state} onCancel={() => void ops.cancel()} onDismiss={dismissOp} />
+        )}
+
+        <StatusStripe state={search.state} maintenanceNote={maintenanceNote} />
+      </div>
 
       {toast !== null && (
         <div
@@ -547,13 +884,17 @@ export default function App() {
       )}
 
       {paletteOpen && (
-        <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
+        <Suspense fallback={null}>
+          <CommandPalette commands={paletteCommands} onClose={() => setPaletteOpen(false)} />
+        </Suspense>
       )}
 
       {shortcuts.open && <ShortcutsOverlay onClose={() => setShortcuts({ open: false })} />}
 
       {settingsOpen && (
-        <SettingsScreen ctl={settingsCtl} onClose={() => setSettingsOpen(false)} />
+        <Suspense fallback={null}>
+          <SettingsScreen ctl={settingsCtl} onClose={() => setSettingsOpen(false)} />
+        </Suspense>
       )}
     </div>
   );
@@ -595,6 +936,10 @@ function ShortcutsOverlay({ onClose }: { onClose: () => void }) {
         <li className="flex justify-between gap-4">
           <span>Command palette</span>
           <span>{kbd("Ctrl+K")}</span>
+        </li>
+        <li className="flex justify-between gap-4">
+          <span>Cycle dark palette</span>
+          <span>{kbd("Ctrl+T")}</span>
         </li>
         <li className="flex justify-between gap-4">
           <span>Focus search</span>

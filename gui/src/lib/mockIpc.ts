@@ -779,4 +779,12 @@ export async function onTrayCheckUpdates(_handler: () => void): Promise<() => vo
   return () => {};
 }
 
+export function onMaintenanceNote(_handler: (note: string) => void): () => void {
+  return () => {};
+}
+
+export function readBootSnapshot(): null {
+  return null;
+}
+
 export { normalizeGuiError };

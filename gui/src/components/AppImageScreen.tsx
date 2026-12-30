@@ -9,12 +9,16 @@ import {
   normalizeGuiError,
   removeAppImage,
 } from "../lib/ipc";
+import { getCached, setCached } from "../lib/screenCache";
 import type { AppImageEntry, GuiError } from "../types";
 import { ConfirmDialog, type ConfirmSpec } from "./ConfirmDialog";
 import { ErrorCard } from "./ErrorCard";
 
+const USE_SWR = import.meta.env.MODE !== "test";
+
 export function AppImageScreen() {
-  const [entries, setEntries] = useState<AppImageEntry[] | null>(null);
+  const initialEntries = USE_SWR ? getCached("appimages") : null;
+  const [entries, setEntries] = useState<AppImageEntry[] | null>(() => initialEntries?.value ?? null);
   const [error, setError] = useState<GuiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,11 +33,16 @@ export function AppImageScreen() {
 
   function reload(): Promise<void> {
     return getAppImageEntries()
-      .then(setEntries)
+      .then((list) => {
+        setEntries(list);
+        if (USE_SWR) setCached("appimages", list);
+      })
       .catch((e: unknown) => setError(normalizeGuiError(e)));
   }
 
   useEffect(() => {
+    const cached = USE_SWR ? getCached("appimages") : null;
+    if (cached && !cached.stale) return;
     void reload();
   }, []);
 

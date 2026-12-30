@@ -116,7 +116,15 @@ function fmtDate(epochSecs: number | null): string | null {
 
 const DEP_PREVIEW_LIMIT = 12;
 
-function DepList({ title, list }: { title: string; list: string[] | null }) {
+function DepList({
+  title,
+  list,
+  onPickDep,
+}: {
+  title: string;
+  list: string[] | null;
+  onPickDep?: (depName: string) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
@@ -147,14 +155,27 @@ function DepList({ title, list }: { title: string; list: string[] | null }) {
         )}
       </div>
       <ul className="flex flex-wrap gap-1.5">
-        {visible.map((d) => (
-          <li
-            key={d}
-            className="rounded-md border border-border-subtle bg-card-muted px-1.5 py-0.5 font-mono text-nano text-foreground"
-          >
-            {d}
-          </li>
-        ))}
+        {visible.map((d) => {
+          const cleanName = d.split(/[:<>=]/)[0]?.trim() ?? d;
+          return (
+            <li key={d}>
+              {onPickDep && cleanName.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onPickDep(cleanName)}
+                  title={`Search for ${cleanName}`}
+                  className="cursor-pointer rounded-md border border-border-subtle bg-card-muted px-1.5 py-0.5 font-mono text-nano text-foreground transition-colors hover:border-accent-secondary/70 hover:text-accent-secondary"
+                >
+                  {d}
+                </button>
+              ) : (
+                <span className="inline-block rounded-md border border-border-subtle bg-card-muted px-1.5 py-0.5 font-mono text-nano text-foreground">
+                  {d}
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -164,10 +185,12 @@ export function DetailPane({
   selection,
   actions,
   onClose,
+  onPickDep,
 }: {
   selection: Selection;
   actions?: PaneActions;
   onClose: () => void;
+  onPickDep?: (depName: string) => void;
 }) {
   const [full, setFull] = useState<PackageDto | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
@@ -205,7 +228,7 @@ export function DetailPane({
     <aside
       aria-label="Package detail"
       tabIndex={-1}
-      className="h-full overflow-y-auto border-l border-border bg-card outline-none"
+      className="drawer-in h-full overflow-y-auto overscroll-contain border-l border-border bg-card outline-none scroll-sticky-pad"
     >
       <header className="sticky top-0 z-[2] flex items-start justify-between gap-2 border-b border-border bg-card/95 px-4 py-3 backdrop-blur-xs">
         <div className="min-w-0">
@@ -300,10 +323,10 @@ export function DetailPane({
 
         {merged.repo === "aur" && <PkgbuildSection name={merged.name} />}
 
-        <DepList title="depends" list={merged.depends} />
-        <DepList title="optional depends" list={merged.optdepends} />
-        <DepList title="required by" list={merged.required_by} />
-        <DepList title="optional for" list={merged.optional_for} />
+        <DepList title="depends" list={merged.depends} onPickDep={onPickDep} />
+        <DepList title="optional depends" list={merged.optdepends} onPickDep={onPickDep} />
+        <DepList title="required by" list={merged.required_by} onPickDep={onPickDep} />
+        <DepList title="optional for" list={merged.optional_for} onPickDep={onPickDep} />
       </div>
     </aside>
   );
@@ -330,7 +353,7 @@ function OpActions({ merged, actions }: { merged: PackageDto; actions: PaneActio
           const action = primaryPackageAction(merged);
           if (action) onAction(action.req, action.spec);
         }}
-        className="cursor-pointer rounded-md bg-accent-tertiary-strong px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-tertiary/90 disabled:cursor-default disabled:opacity-50"
+        className="cursor-pointer rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-accent transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50"
       >
         Install
       </button>,
@@ -347,7 +370,7 @@ function OpActions({ merged, actions }: { merged: PackageDto; actions: PaneActio
           const action = primaryPackageAction(merged);
           if (action) onAction(action.req, action.spec);
         }}
-        className="cursor-pointer rounded-md bg-accent-tertiary-strong px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-tertiary/90 disabled:cursor-default disabled:opacity-50"
+        className="cursor-pointer rounded-lg bg-accent-tertiary-strong px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50"
       >
         Build &amp; install (AUR)
       </button>,
@@ -366,8 +389,8 @@ function OpActions({ merged, actions }: { merged: PackageDto; actions: PaneActio
         }}
         className={
           merged.installed
-            ? "cursor-pointer rounded-md border border-destructive/50 px-3.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive-soft disabled:cursor-default disabled:opacity-50"
-            : "cursor-pointer rounded-md bg-accent-tertiary-strong px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-accent-tertiary/90 disabled:cursor-default disabled:opacity-50"
+            ? "cursor-pointer rounded-lg border border-destructive/50 px-3.5 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive-soft disabled:cursor-default disabled:opacity-50"
+            : "cursor-pointer rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-accent transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-50"
         }
       >
         {merged.installed ? "Remove (flatpak)" : "Install (flatpak)"}

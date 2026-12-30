@@ -1,33 +1,22 @@
 @import "tailwindcss";
 
 /*
- * Design tokens — AE theme system.
+ * Design tokens — Unified 5-theme desktop system synced with pakmap TUI.
  *
- * Architecture (color-theory two-tier rule):
- *   - primitive tokens `--pk-*`  : the palette slots, one value per theme;
- *     assigned under `:root` (dark = brand default) and
- *     `:root[data-theme="light"]`;
- *   - semantic tokens `--color-*`: consumed by Tailwind utilities (bg-card,
- *     text-muted-foreground, …). They are 1:1 aliases of the slots, so the
- *     components never re-declare colors and a theme switch is a variable
- *     reassignment, not a re-render.
+ * Two-tier architecture (better-colors):
+ *   - primitive tokens `--pk-*`  : per-theme/palette values under `:root`
+ *     (Tokyo Night default dark, Catppuccin Mocha, Nord, High Contrast, and
+ *     Crisp Light under `:root[data-theme="light"]`);
+ *   - semantic tokens `--color-*`: consumed by Tailwind utilities. Switching a
+ *     theme or palette is a pure CSS variable reassignment — zero re-renders.
  *
- * Sources of truth:
- *   - dark palette = synced with pakmap-landing/src/app/globals.css;
- *   - light palette = AE (derived for WCAG 2.1 AA — see the table in
- *     docs/gui-architecture.md §theme system);
- *   - TUI theme correspondence: accent ↔ theme.toml repo_local/repo_extra
- *     (green family), accent-tertiary ↔ repo_aur (magenta→violet, light-safe
- *     shade), destructive ↔ border_error (red family). theme.toml itself stays
- *     a TUI-surface override system (ratatui style strings); the GUI theme is
- *     a device preference in localStorage ("pakmap-theme": system|light|dark).
- *
- * No hard-coded colors outside this file — the two rgba() gradients below
- * use color-mix against tokens.
+ * All foreground/background pairs are designed for WCAG 2.2 AA (>= 4.5:1 text,
+ * >= 3:1 UI borders/controls). High Contrast targets AAA (>= 7:1).
  */
 
 @theme {
   --color-background: var(--pk-background);
+  --color-rail: var(--pk-rail);
   --color-primary: var(--pk-primary);
   --color-secondary: var(--pk-secondary);
   --color-card: var(--pk-card);
@@ -42,53 +31,118 @@
   --color-accent-secondary: var(--pk-accent-secondary);
   --color-accent-secondary-soft: color-mix(in oklab, var(--pk-accent-secondary) 14%, transparent);
   --color-accent-tertiary: var(--pk-accent-tertiary);
-  /* solid-fill shades — AA-safe under white text in BOTH themes */
   --color-accent-tertiary-strong: var(--pk-accent-tertiary-strong);
   --color-destructive: var(--pk-destructive);
   --color-destructive-soft: color-mix(in oklab, var(--pk-destructive) 12%, transparent);
   --color-destructive-strong: var(--pk-destructive-strong);
 
-  /* AE typography scale — named dense steps stop the arbitrary-text sprawl */
+  /* Named dense typography steps */
   --text-2xs: 0.625rem;        /* 10px micro badges/chips */
   --text-2xs--line-height: 1.4;
   --text-nano: 0.6875rem;      /* 11px dense rows/hints */
   --text-nano--line-height: 1.45;
 
-  /* v0.13 dual-font pairing (zero bundle weight): clean system sans for UI
-   * hierarchy, descriptions and dialogs; monospace for package names, versions,
-   * PKGBUILD diffs, keys and tabular telemetry. */
+  /* Zero-bundle-weight dual font stack: system UI sans + technical mono */
   --font-sans: "Inter", "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo,
     Consolas, "Liberation Mono", monospace;
 }
 
-/* dark = the brand's native scheme (landing MASTER palette) */
+/* 1. Tokyo Night (default flagship dark — synced with TUI Tokyo Night) */
 :root,
-:root[data-theme="dark"] {
-  --pk-background: #080d17;
-  --pk-primary: #1e293b;
-  --pk-secondary: #334155;
-  --pk-card: #0f1728;
-  --pk-card-muted: #162033;
-  --pk-foreground: #f1f5f9;
-  --pk-muted-foreground: #94a3b8;
-  --pk-border: #2a3a55;
-  --pk-accent: #22c55e;
-  --pk-on-accent: #07131f;
-  --pk-accent-secondary: #38bdf8;
-  --pk-accent-tertiary: #a78bfa;
+:root[data-theme="dark"],
+:root[data-theme="dark"][data-palette="tokyo-night"] {
+  --pk-background: #0d111b;
+  --pk-rail: #090c14;
+  --pk-primary: #1a2235;
+  --pk-secondary: #28334d;
+  --pk-card: #131927;
+  --pk-card-muted: #1a2236;
+  --pk-foreground: #e6edf7;
+  --pk-muted-foreground: #8f9db8;
+  --pk-border: #2a3754;
+  --pk-accent: #4ade80;
+  --pk-on-accent: #07140d;
+  --pk-accent-secondary: #7aa2f7;
+  --pk-accent-tertiary: #bb9af7;
   --pk-accent-tertiary-strong: #7c3aed;
-  --pk-destructive: #f87171;
+  --pk-destructive: #f7768e;
+  --pk-destructive-strong: #be123c;
+
+  color-scheme: dark;
+}
+
+/* 2. Catppuccin Mocha (dark preset — synced with TUI Catppuccin Mocha) */
+:root[data-theme="dark"][data-palette="catppuccin"] {
+  --pk-background: #11111b;
+  --pk-rail: #0d0d16;
+  --pk-primary: #1e1e2e;
+  --pk-secondary: #313244;
+  --pk-card: #181825;
+  --pk-card-muted: #242436;
+  --pk-foreground: #cdd6f4;
+  --pk-muted-foreground: #a6adc8;
+  --pk-border: #3b3d54;
+  --pk-accent: #a6e3a1;
+  --pk-on-accent: #11111b;
+  --pk-accent-secondary: #89b4fa;
+  --pk-accent-tertiary: #cba6f7;
+  --pk-accent-tertiary-strong: #7c3aed;
+  --pk-destructive: #f38ba8;
+  --pk-destructive-strong: #be123c;
+
+  color-scheme: dark;
+}
+
+/* 3. Nord (dark preset — synced with TUI Nord) */
+:root[data-theme="dark"][data-palette="nord"] {
+  --pk-background: #1d222c;
+  --pk-rail: #171b24;
+  --pk-primary: #2e3440;
+  --pk-secondary: #3b4252;
+  --pk-card: #242a36;
+  --pk-card-muted: #2f3747;
+  --pk-foreground: #eceff4;
+  --pk-muted-foreground: #a7b4c9;
+  --pk-border: #434c5e;
+  --pk-accent: #a3be8c;
+  --pk-on-accent: #171b24;
+  --pk-accent-secondary: #88c0d0;
+  --pk-accent-tertiary: #b48ead;
+  --pk-accent-tertiary-strong: #7e5a7b;
+  --pk-destructive: #ef7c87;
   --pk-destructive-strong: #b91c1c;
 
   color-scheme: dark;
 }
 
-/* light = independently designed scheme, NOT an inversion (color-theory rule):
- * accent text shades move two steps deeper so text/focus stay ≥ 4.5:1 */
+/* 4. High Contrast (dark AAA accessibility preset — synced with TUI High Contrast) */
+:root[data-theme="dark"][data-palette="high-contrast"] {
+  --pk-background: #000000;
+  --pk-rail: #050505;
+  --pk-primary: #141414;
+  --pk-secondary: #262626;
+  --pk-card: #0c0c0c;
+  --pk-card-muted: #1a1a1a;
+  --pk-foreground: #ffffff;
+  --pk-muted-foreground: #d4d4d8;
+  --pk-border: #71717a;
+  --pk-accent: #4ade80;
+  --pk-on-accent: #000000;
+  --pk-accent-secondary: #38bdf8;
+  --pk-accent-tertiary: #e879f9;
+  --pk-accent-tertiary-strong: #a21caf;
+  --pk-destructive: #ff6b6b;
+  --pk-destructive-strong: #dc2626;
+
+  color-scheme: dark;
+}
+
+/* 5. Crisp Light (independently crafted light theme, NOT an inversion) */
 :root[data-theme="light"] {
   --pk-background: #f1f5f9;
+  --pk-rail: #e7eef6;
   --pk-primary: #e2e8f0;
   --pk-secondary: #cdd8e6;
   --pk-card: #ffffff;
@@ -115,6 +169,7 @@ body {
   font-size: 13px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 * {
@@ -122,10 +177,20 @@ body {
   scrollbar-color: var(--color-border) transparent;
 }
 
+/* CSS layout/paint containment for fast scrolling across 1,500+ package rows */
+.row-contain {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 38px;
+}
+
+/* Sticky-header scroll clearance (better-layout) */
+.scroll-sticky-pad {
+  scroll-padding-block-start: 2.5rem;
+}
+
 /*
- * Motion pass (AE): small, purposeful, and entirely under
- * prefers-reduced-motion — no motion is the default for sensitive users.
- * Streaming rows already fade via .row-in (AC).
+ * Motion pass (better-motion): GPU-only (transform + opacity), fast 120–180ms
+ * with crisp ease-out curve, strictly gated behind prefers-reduced-motion.
  */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes row-in {
@@ -151,11 +216,22 @@ body {
   @keyframes modal-in {
     from {
       opacity: 0;
-      transform: scale(0.98);
+      transform: scale(0.98) translateY(3px);
     }
     to {
       opacity: 1;
-      transform: scale(1);
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  @keyframes drawer-in {
+    from {
+      opacity: 0;
+      transform: translateX(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
     }
   }
 
@@ -169,18 +245,22 @@ body {
   }
 
   .banner-in {
-    animation: banner-in 180ms ease-out;
+    animation: banner-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .modal-in {
-    animation: modal-in 120ms ease-out;
+    animation: modal-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .drawer-in {
+    animation: drawer-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .toast-in {
-    animation: banner-in 140ms ease-out;
+    animation: banner-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  /* theme-switch smoothing, scoped to switches only (never first paint) */
+  /* theme-switch smoothing, scoped to user switches only (never first paint) */
   .theme-anim body {
     transition: background-color 160ms ease, color 160ms ease;
   }

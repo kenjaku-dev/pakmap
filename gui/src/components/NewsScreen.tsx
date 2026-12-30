@@ -7,21 +7,29 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { getNews, normalizeGuiError, openExternal } from "../lib/ipc";
+import { getCached, setCached } from "../lib/screenCache";
 import type { NewsItemDto } from "../types";
 
+const USE_SWR = import.meta.env.MODE !== "test";
+
 export function NewsScreen() {
-  const [items, setItems] = useState<NewsItemDto[] | null>(null);
+  const initialNews = USE_SWR ? getCached("news") : null;
+  const [items, setItems] = useState<NewsItemDto[] | null>(() => initialNews?.value ?? null);
   const [error, setError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
 
   useEffect(() => {
+    const cached = USE_SWR ? getCached("news") : null;
+    if (cached && !cached.stale) return;
     let live = true;
     getNews()
       .then((n) => {
-        if (live) setItems(n);
+        if (!live) return;
+        setItems(n);
+        if (USE_SWR) setCached("news", n);
       })
       .catch((e) => {
-        if (live) setError(normalizeGuiError(e).message);
+        if (live && !cached) setError(normalizeGuiError(e).message);
       });
     return () => {
       live = false;
@@ -45,8 +53,14 @@ export function NewsScreen() {
   }
   if (items === null) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <p role="status" className="text-xs text-muted-foreground">
+      <div className="mx-auto h-full max-w-4xl space-y-3 overflow-y-auto px-5 py-5" aria-busy="true">
+        <div className="skeleton h-6 w-32 rounded-md" />
+        <div className="space-y-2.5 rounded-xl border border-border-subtle bg-card p-4">
+          <div className="skeleton h-12 w-full rounded-md" />
+          <div className="skeleton h-12 w-full rounded-md" />
+          <div className="skeleton h-12 w-4/5 rounded-md" />
+        </div>
+        <p role="status" className="sr-only">
           Fetching Arch news…
         </p>
       </div>

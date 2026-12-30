@@ -26,11 +26,32 @@ interface WebUiBridge {
   call: (name: string, ...args: unknown[]) => Promise<string>;
 }
 
+export interface BootSnapshot extends ConfigSummary {
+  readonly: boolean;
+}
+
 declare global {
   interface Window {
     webui?: WebUiBridge;
     __PAKMAP_PUSH__?: (eventName: string, payload: unknown) => void;
+    __PAKMAP_BOOT__?: Partial<BootSnapshot>;
   }
+}
+
+export function readBootSnapshot(): BootSnapshot | null {
+  if (typeof window === "undefined") return null;
+  const b = window.__PAKMAP_BOOT__;
+  if (!b || typeof b !== "object" || typeof b.app_version !== "string") return null;
+  return {
+    app_version: b.app_version,
+    readonly: Boolean(b.readonly),
+    limit: typeof b.limit === "number" ? b.limit : 50,
+    source: typeof b.source === "string" ? b.source : "all",
+    timeout_secs: typeof b.timeout_secs === "number" ? b.timeout_secs : 30,
+    flatpak_enabled: b.flatpak_enabled !== false,
+    custom_aur_rpc: Boolean(b.custom_aur_rpc),
+    debounce_ms: typeof b.debounce_ms === "number" ? b.debounce_ms : 400,
+  };
 }
 
 type RpcEnvelope<T> =
@@ -46,6 +67,7 @@ const opSinks = new Map<number, (msg: OpMessage) => void>();
 const earlyOpMessages = new Map<number, OpMessage[]>();
 
 const trayListeners = new Set<() => void>();
+const maintenanceListeners = new Set<(note: string) => void>();
 
 function installPushDispatcher(): void {
   if (typeof window === "undefined") return;
@@ -80,6 +102,11 @@ function installPushDispatcher(): void {
 
     if (eventName === "tray:check-updates") {
       for (const fn of trayListeners) fn();
+      return;
+    }
+
+    if (eventName === "maintenance_note" && typeof payload === "string" && payload.length > 0) {
+      for (const fn of maintenanceListeners) fn(payload);
     }
   };
 }
@@ -91,6 +118,7 @@ async function waitForBridge(timeoutMs = 8000): Promise<WebUiBridge> {
     installPushDispatcher();
   }
   const deadline = Date.now() + timeoutMs;
+  let tickMs = 2;
   while (Date.now() < deadline) {
     const w = typeof window !== "undefined" ? window.webui : undefined;
     if (w && typeof w.call === "function") {
@@ -98,7 +126,8 @@ async function waitForBridge(timeoutMs = 8000): Promise<WebUiBridge> {
         return w;
       }
     }
-    await new Promise((r) => setTimeout(r, 15));
+    await new Promise((r) => setTimeout(r, tickMs));
+    tickMs = Math.min(15, tickMs * 2);
   }
   const w = typeof window !== "undefined" ? window.webui : undefined;
   if (w && typeof w.call === "function") return w;
@@ -279,6 +308,13 @@ export async function onTrayCheckUpdates(handler: () => void): Promise<() => voi
   trayListeners.add(handler);
   return () => {
     trayListeners.delete(handler);
+  };
+}
+
+export function onMaintenanceNote(handler: (note: string) => void): () => void {
+  maintenanceListeners.add(handler);
+  return () => {
+    maintenanceListeners.delete(handler);
   };
 }
 

@@ -1,12 +1,15 @@
-// UpdatesScreen — phase AD parity + v0.13 forced AUR re-check & interactive
-// orphan inspection. Both legs load independently and degrade independently.
-// Upgrade-all is ONE transaction; per-row update/remove runs single-package ops.
-import { RefreshCw, Search } from "lucide-react";
+// UpdatesScreen — phase AD parity + SWR instant tab switching + system health
+// metric cards + direct per-row AUR Build & Update + layout-matched skeletons.
+// Both legs load independently and degrade independently.
+import { HardDrive, Package, RefreshCw, Search, ShieldAlert, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { getStats, getUpdates, normalizeGuiError } from "../lib/ipc";
+import { getCached, setCached } from "../lib/screenCache";
 import type { OpRequest, StatsDto, UpdatesResult } from "../types";
 import { ErrorCard } from "./ErrorCard";
 import { QuickHint } from "./states";
+
+const USE_SWR = import.meta.env.MODE !== "test";
 
 export interface UpdatesApi {
   /** centralized action entry — App runs the confirm then op.run */
@@ -17,6 +20,8 @@ export interface UpdatesApi {
   readonly: boolean;
   /** jump to the Search tab filtered to local orphans */
   onInspectOrphans?: () => void;
+  /** sync live update count back to navigation badge */
+  onCountChange?: (count: number) => void;
 }
 
 /** Relative age for the "AUR checked" chip (B6): coarse on purpose — the
@@ -30,40 +35,63 @@ function relAgo(epochSecs: number): string {
 }
 
 export function UpdatesScreen({ api }: { api: UpdatesApi }) {
-  const [data, setData] = useState<UpdatesResult | null>(null);
-  const [stats, setStats] = useState<StatsDto | null>(null);
+  const initialUpd = USE_SWR ? getCached("updates") : null;
+  const initialStats = USE_SWR ? getCached("stats") : null;
+
+  const [data, setData] = useState<UpdatesResult | null>(() => initialUpd?.value ?? null);
+  const [stats, setStats] = useState<StatsDto | null>(() => initialStats?.value ?? null);
   const [error, setError] = useState<string | null>(null);
   const [rechecking, setRechecking] = useState(false);
 
-  const load = useCallback((force: boolean) => {
-    let live = true;
-    if (force) {
-      setRechecking(true);
-    } else {
-      setData(null);
-    }
-    setError(null);
-    getUpdates(force)
-      .then((u) => {
-        if (live) setData(u);
-      })
-      .catch((e) => {
-        if (live) setError(normalizeGuiError(e).message);
-      })
-      .finally(() => {
-        if (live) setRechecking(false);
-      });
-    getStats()
-      .then((s) => {
-        if (live) setStats(s);
-      })
-      .catch(() => {
-        /* the chip row is additive — stats failing never blocks updates */
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
+  const load = useCallback(
+    (force: boolean) => {
+      let live = true;
+      const cachedU = !force && USE_SWR ? getCached("updates") : null;
+      const cachedS = !force && USE_SWR ? getCached("stats") : null;
+
+      if (force) {
+        setRechecking(true);
+      } else if (!cachedU) {
+        setData(null);
+      }
+      setError(null);
+
+      if (force || !cachedU || cachedU.stale) {
+        getUpdates(force)
+          .then((u) => {
+            if (!live) return;
+            setData(u);
+            if (USE_SWR) setCached("updates", u);
+            api.onCountChange?.(u.repo.length + u.aur.length);
+          })
+          .catch((e) => {
+            if (live && !cachedU) setError(normalizeGuiError(e).message);
+          })
+          .finally(() => {
+            if (live) setRechecking(false);
+          });
+      } else {
+        api.onCountChange?.(cachedU.value.repo.length + cachedU.value.aur.length);
+        setRechecking(false);
+      }
+
+      if (force || !cachedS || cachedS.stale) {
+        getStats()
+          .then((s) => {
+            if (!live) return;
+            setStats(s);
+            if (USE_SWR) setCached("stats", s);
+          })
+          .catch(() => {
+            /* stats chip row is additive — never blocks updates */
+          });
+      }
+      return () => {
+        live = false;
+      };
+    },
+    [api],
+  );
 
   useEffect(() => load(false), [load]);
 
@@ -72,8 +100,25 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
   }
   if (data === null) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <p role="status" className="text-xs text-muted-foreground">
+      <div className="mx-auto h-full max-w-4xl space-y-4 overflow-y-auto px-5 py-5" aria-busy="true">
+        <div className="flex items-center justify-between">
+          <div className="skeleton h-6 w-28 rounded-md" />
+          <div className="flex gap-2">
+            <div className="skeleton h-8 w-24 rounded-md" />
+            <div className="skeleton h-8 w-32 rounded-md" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {[0, 1, 2, 3].map((k) => (
+            <div key={k} className="skeleton h-20 rounded-xl" />
+          ))}
+        </div>
+        <div className="space-y-2 rounded-xl border border-border-subtle bg-card p-4">
+          <div className="skeleton h-10 w-full rounded-md" />
+          <div className="skeleton h-10 w-full rounded-md" />
+          <div className="skeleton h-10 w-5/6 rounded-md" />
+        </div>
+        <p role="status" className="sr-only">
           Checking for updates…
         </p>
       </div>
@@ -86,9 +131,16 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
   const ro = api.readonly;
 
   return (
-    <div className="mx-auto h-full max-w-3xl overflow-y-auto px-4 py-4">
+    <div className="mx-auto h-full max-w-4xl overflow-y-auto px-5 py-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-base font-semibold tracking-tight">Updates</h2>
+        <div>
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Updates</h2>
+          <p className="text-nano text-muted-foreground">
+            {total === 0
+              ? "System packages are current"
+              : `${total} update(s) ready · ${repoCount} official, ${aurCount} AUR`}
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -96,7 +148,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
             aria-label="Re-check updates"
             title="Bypass the 5-minute AUR cache and re-check now"
             onClick={() => load(true)}
-            className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs transition-colors hover:bg-card-muted disabled:cursor-default disabled:opacity-50"
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs transition-colors hover:bg-card-muted disabled:cursor-default disabled:opacity-50"
           >
             <RefreshCw
               size={13}
@@ -122,7 +174,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                 },
               )
             }
-            className="cursor-pointer rounded-md bg-destructive-strong px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-destructive/90 disabled:cursor-default disabled:opacity-50"
+            className="cursor-pointer rounded-lg bg-destructive-strong px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-destructive/90 disabled:cursor-default disabled:opacity-50"
           >
             Upgrade all ({total})
           </button>
@@ -139,7 +191,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                 },
               )
             }
-            className="cursor-pointer rounded-md border border-border bg-card px-3 py-1.5 text-xs transition-colors hover:bg-card-muted disabled:cursor-default disabled:opacity-50"
+            className="cursor-pointer rounded-lg border border-border bg-card px-3 py-1.5 text-xs transition-colors hover:bg-card-muted disabled:cursor-default disabled:opacity-50"
           >
             Refresh dbs
           </button>
@@ -161,7 +213,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                   },
                 )
               }
-              className="cursor-pointer rounded-md border border-destructive/50 bg-card px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive-soft disabled:cursor-default disabled:opacity-50"
+              className="cursor-pointer rounded-lg border border-destructive/50 bg-card px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive-soft disabled:cursor-default disabled:opacity-50"
             >
               Remove orphans ({data.orphans.length})
             </button>
@@ -182,7 +234,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                 },
               )
             }
-            className="cursor-pointer rounded-md border border-border bg-card px-3 py-1.5 text-xs transition-colors hover:bg-card-muted disabled:cursor-default disabled:opacity-50"
+            className="cursor-pointer rounded-lg border border-border bg-card px-3 py-1.5 text-xs transition-colors hover:bg-card-muted disabled:cursor-default disabled:opacity-50"
           >
             Clean cache
           </button>
@@ -196,50 +248,63 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
       {stats !== null && (
         <div
           data-testid="stats-chips"
-          className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 rounded-lg border border-border-subtle bg-card px-3.5 py-2.5 text-nano text-muted-foreground"
+          className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4"
           aria-label="System statistics"
         >
-          <span>
-            installed{" "}
-            <span className="font-mono font-medium text-foreground tabular-nums">
+          <div className="rounded-xl border border-border-subtle bg-card px-3.5 py-2.5">
+            <div className="flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              <Package size={12} aria-hidden="true" className="text-accent" />
+              <span>installed</span>
+            </div>
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-foreground">
               {stats.explicit + stats.dependencies}
-            </span>{" "}
-            <span aria-hidden="true">·</span>{" "}
-            <span className="text-muted-foreground">
+            </p>
+            <p className="text-2xs text-muted-foreground">
               {stats.explicit} explicit / {stats.dependencies} deps
-            </span>
-          </span>
-          <span aria-hidden="true" className="text-border">
-            │
-          </span>
-          <span>
-            flatpak{" "}
-            <span className="font-mono font-medium text-foreground tabular-nums">
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-border-subtle bg-card px-3.5 py-2.5">
+            <div className="flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              <Sparkles size={12} aria-hidden="true" className="text-accent-secondary" />
+              <span>flatpak</span>
+            </div>
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-foreground">
               {stats.flatpak_installed}
-            </span>
-          </span>
-          <span aria-hidden="true" className="text-border">
-            │
-          </span>
-          <span>
-            pacman cache{" "}
-            <span className="font-mono font-medium text-foreground tabular-nums">
+            </p>
+            <p className="text-2xs text-muted-foreground">
+              {stats.updates_flatpak > 0 ? `${stats.updates_flatpak} pending` : "installed apps"}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-border-subtle bg-card px-3.5 py-2.5">
+            <div className="flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              <HardDrive size={12} aria-hidden="true" className="text-accent-tertiary" />
+              <span>pacman cache</span>
+            </div>
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-foreground">
               {stats.cache_pacman_fmt}
-            </span>
-          </span>
-          {stats.aur_checked_at !== null && (
-            <>
-              <span aria-hidden="true" className="text-border">
-                │
+            </p>
+            <p className="text-2xs text-muted-foreground">
+              AUR checked{" "}
+              <span className="font-mono text-foreground">
+                {stats.aur_checked_at !== null ? relAgo(stats.aur_checked_at) : "—"}
               </span>
-              <span>
-                AUR checked{" "}
-                <span className="font-mono font-medium text-foreground tabular-nums">
-                  {relAgo(stats.aur_checked_at)}
-                </span>
-              </span>
-            </>
-          )}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-border-subtle bg-card px-3.5 py-2.5">
+            <div className="flex items-center gap-1.5 text-2xs font-medium uppercase tracking-wider text-muted-foreground">
+              <ShieldAlert size={12} aria-hidden="true" className="text-destructive" />
+              <span>orphans</span>
+            </div>
+            <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-foreground">
+              {data.orphans.length}
+            </p>
+            <p className="text-2xs text-muted-foreground">
+              {data.orphans.length === 0 ? "clean dependency tree" : "unused dependencies"}
+            </p>
+          </div>
         </div>
       )}
 
@@ -267,7 +332,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
           <ul
             role="list"
             aria-label="Official repository updates"
-            className="divide-y divide-border-subtle rounded-lg border border-border bg-card px-3.5"
+            className="divide-y divide-border-subtle rounded-xl border border-border bg-card px-4"
           >
             {data.repo.map((u) => (
               <li key={u.name} className="flex items-center justify-between gap-3 py-2.5">
@@ -276,15 +341,15 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                     {u.name}
                   </span>
                   <span className="font-mono text-2xs tabular-nums text-muted-foreground">
-                    {u.old_version} → {u.new_version}
+                    {u.old_version} → <span className="text-accent">{u.new_version}</span>
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
-                  <span className="rounded bg-accent-tertiary/15 px-1.5 py-0.5 font-mono text-2xs text-accent-tertiary">
+                  <span className="rounded-md border border-accent-secondary/30 bg-accent-secondary-soft px-1.5 py-0.5 font-mono text-2xs text-accent-secondary">
                     [{u.repo === "aur" ? "AUR" : u.repo.toUpperCase()}]
                   </span>
                   {u.out_of_date && (
-                    <span className="rounded bg-destructive-soft px-1.5 py-0.5 font-mono text-2xs text-destructive">
+                    <span className="rounded-full bg-destructive-soft px-2 py-0.5 font-mono text-2xs text-destructive">
                       [OOD]
                     </span>
                   )}
@@ -304,7 +369,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                         },
                       )
                     }
-                    className="cursor-pointer rounded-md border border-border px-2.5 py-1 text-nano font-medium transition-colors hover:bg-card-muted disabled:cursor-default disabled:opacity-50"
+                    className="cursor-pointer rounded-lg border border-border px-2.5 py-1 text-nano font-medium transition-colors hover:border-accent/60 hover:bg-accent-soft hover:text-accent disabled:cursor-default disabled:opacity-50"
                   >
                     Update
                   </button>
@@ -323,7 +388,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
           <ul
             role="list"
             aria-label="AUR updates"
-            className="divide-y divide-border-subtle rounded-lg border border-border bg-card px-3.5"
+            className="divide-y divide-border-subtle rounded-xl border border-border bg-card px-4"
           >
             {data.aur.map((u) => (
               <li key={u.name} className="flex items-center justify-between gap-3 py-2.5">
@@ -332,11 +397,36 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                     {u.name}
                   </span>
                   <span className="font-mono text-2xs tabular-nums text-muted-foreground">
-                    {u.old_version} → {u.new_version}
+                    {u.old_version} → <span className="text-accent-tertiary">{u.new_version}</span>
                   </span>
                 </span>
-                <span className="shrink-0 text-2xs text-muted-foreground">
-                  update via search &amp; detail pane (AUR builds run per package)
+                <span className="flex shrink-0 items-center gap-2">
+                  {u.out_of_date && (
+                    <span className="rounded-full bg-destructive-soft px-2 py-0.5 font-mono text-2xs text-destructive">
+                      [OOD]
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={ro}
+                    aria-label={`Build & update ${u.name}`}
+                    onClick={() =>
+                      api.requestAction(
+                        { kind: "install_aur", args: { name: u.name } },
+                        {
+                          title: `Build & update ${u.name} (AUR)`,
+                          body: [
+                            `${u.old_version} → ${u.new_version}: clones from AUR, builds with makepkg, and installs with pacman.`,
+                            "Review the PKGBUILD in the Search detail pane if you want to audit build steps first.",
+                          ],
+                          confirmLabel: "Build & update",
+                        },
+                      )
+                    }
+                    className="cursor-pointer rounded-lg border border-accent-tertiary/40 bg-accent-tertiary/12 px-2.5 py-1 text-nano font-medium text-accent-tertiary transition-colors hover:bg-accent-tertiary-strong hover:text-white disabled:cursor-default disabled:opacity-50"
+                  >
+                    Build &amp; update
+                  </button>
                 </span>
               </li>
             ))}
@@ -357,7 +447,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
               <button
                 type="button"
                 onClick={api.onInspectOrphans}
-                className="flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-2xs font-medium text-accent-secondary transition-colors hover:bg-card-muted"
+                className="flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-2xs font-medium text-accent-secondary transition-colors hover:bg-card-muted"
               >
                 <Search size={11} aria-hidden="true" />
                 <span>Inspect in Search</span>
@@ -367,7 +457,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
           <ul
             role="list"
             aria-label="Orphaned packages list"
-            className="divide-y divide-border-subtle rounded-lg border border-border bg-card px-3.5"
+            className="divide-y divide-border-subtle rounded-xl border border-border bg-card px-4"
           >
             {data.orphans.map((name) => (
               <li key={name} className="flex items-center justify-between gap-3 py-2">
@@ -392,7 +482,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                       },
                     )
                   }
-                  className="cursor-pointer rounded-md border border-destructive/50 px-2.5 py-1 text-nano text-destructive transition-colors hover:bg-destructive-soft disabled:cursor-default disabled:opacity-50"
+                  className="cursor-pointer rounded-lg border border-destructive/50 px-2.5 py-1 text-nano text-destructive transition-colors hover:bg-destructive-soft disabled:cursor-default disabled:opacity-50"
                 >
                   Remove
                 </button>
@@ -403,7 +493,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
       )}
 
       {total === 0 && (
-        <p className="mt-8 rounded-lg border border-border-subtle bg-card px-4 py-6 text-center text-xs text-muted-foreground">
+        <p className="mt-8 rounded-xl border border-border-subtle bg-card px-4 py-6 text-center text-xs text-muted-foreground">
           Everything is up to date. Run Refresh dbs after a config/mirror change.
         </p>
       )}

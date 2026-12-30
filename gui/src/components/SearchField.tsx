@@ -49,7 +49,7 @@ export function SearchField({ value, onInput, onSubmit, onClear }: SearchFieldPr
         placeholder="Search packages — / to focus, Enter to search now"
         spellCheck={false}
         autoComplete="off"
-        className="h-10 w-full rounded-lg border border-border bg-card-muted pl-9 pr-10 text-foreground placeholder:text-muted-foreground/70 hover:border-accent-secondary/60 focus:border-accent-secondary focus-visible:outline-none"
+        className="h-8.5 w-full rounded-lg border border-border bg-card-muted pl-9 pr-9 text-xs text-foreground placeholder:text-muted-foreground/70 hover:border-accent-secondary/60 focus:border-accent-secondary focus-visible:outline-none"
       />
       {value !== "" && (
         <button

@@ -54,6 +54,20 @@ fn appendOwned(allocator: std.mem.Allocator, list: *std.ArrayList([]u8), item: [
     try list.append(allocator, item);
 }
 
+/// Deep-clone a `config.Config` using the exhaustive catalog (guaranteed 1:1 field coverage).
+pub fn cloneConfig(allocator: std.mem.Allocator, src: config.Config) !config.Config {
+    var out = try config.Config.initDefault(allocator);
+    errdefer out.deinit(allocator);
+    for (catalog.catalog) |meta| {
+        const val = try fieldGet(allocator, meta.field, src);
+        defer allocator.free(val);
+        if (val.len == 0 and meta.kind == .pair_u16) continue;
+        try fieldSet(allocator, meta.field, &out, val);
+    }
+    out.behavior.bottom_up = src.behavior.bottom_up;
+    return out;
+}
+
 // ---- Exhaustive FieldId <-> Config accessors -------------------------------
 
 pub fn fieldGet(allocator: std.mem.Allocator, field: FieldId, c: config.Config) ![]u8 {

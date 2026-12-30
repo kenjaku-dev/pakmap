@@ -59,6 +59,7 @@ describe("useTheme", () => {
     installMatchMedia();
     localStorage.clear();
     delete document.documentElement.dataset.theme;
+    delete (window as { __PAKMAP_THEME_OVERRIDE?: unknown }).__PAKMAP_THEME_OVERRIDE;
   });
 
   afterEach(() => {

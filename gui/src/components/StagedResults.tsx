@@ -1,12 +1,15 @@
 // StagedResults — three group blocks in policy order (Repo → AUR → Flatpak).
 // Sticky collapsible headers carry live count badges and skeletons while each
-// leg streams; rows are sorted per the active sort ring.
+// leg streams; rows are memo-sorted per leg and automatically windowed when a
+// leg exceeds VIRTUAL_THRESHOLD (e.g. 1,500+ installed local packages) so
+// scrolling stays locked at 60–120fps.
 // ARIA: one labelled listbox per leg — axe-core's aria-required-children
 // requires `option` rows as direct children.
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { LegStage, RowRef } from "../types";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { LegStage, PackageDto, RowRef } from "../types";
 import type { SearchState, SortOrder } from "../state/searchReducer";
-import { LEGS, flattenRows, sortPackages } from "../state/searchReducer";
+import { LEGS, sortPackages } from "../state/searchReducer";
 import { ResultRow } from "./ResultRow";
 import { EmptyState, type EmptyStateActions } from "./states";
 
@@ -16,6 +19,10 @@ const LEG_META: Record<LegStage, { title: string; tone: string }> = {
   flatpak: { title: "Flatpak", tone: "text-accent" },
 };
 
+const VIRTUAL_THRESHOLD = 80;
+const ROW_STRIDE_PX = 38;
+const OVERSCAN_ROWS = 12;
+
 interface StagedResultsProps {
   state: SearchState;
   sort: SortOrder;
@@ -24,6 +31,9 @@ interface StagedResultsProps {
   selected: RowRef | null;
   onSelect: (ref: RowRef) => void;
   emptyActions?: EmptyStateActions;
+  recentSearches?: string[];
+  onPickRecent?: (q: string) => void;
+  onClearRecent?: () => void;
   listRef?: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -35,19 +45,88 @@ export function StagedResults({
   selected,
   onSelect,
   emptyActions,
+  recentSearches,
+  onPickRecent,
+  onClearRecent,
   listRef,
 }: StagedResultsProps) {
-  const allRows = flattenRows(state, sort);
+  const internalRef = useRef<HTMLDivElement | null>(null);
+  const scrollElRef = listRef ?? internalRef;
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportH, setViewportH] = useState(720);
+
+  // Stable callback so React.memo on ResultRow skips re-renders on selection change.
+  const handleSelectRow = useCallback(
+    (stage: LegStage, name: string) => {
+      onSelect({ stage, name });
+    },
+    [onSelect],
+  );
+
+  // Memoize sorted arrays per leg — moving selection up/down does ZERO re-sorting.
+  const sortedRepo = useMemo(
+    () => (state.groups.repo === null ? null : sortPackages(state.groups.repo, sort)),
+    [state.groups.repo, sort],
+  );
+  const sortedAur = useMemo(
+    () => (state.groups.aur === null ? null : sortPackages(state.groups.aur, sort)),
+    [state.groups.aur, sort],
+  );
+  const sortedFlatpak = useMemo(
+    () => (state.groups.flatpak === null ? null : sortPackages(state.groups.flatpak, sort)),
+    [state.groups.flatpak, sort],
+  );
+
+  const sortedByLeg: Record<LegStage, PackageDto[] | null> = useMemo(
+    () => ({ repo: sortedRepo, aur: sortedAur, flatpak: sortedFlatpak }),
+    [sortedRepo, sortedAur, sortedFlatpak],
+  );
+
+  const totalCount =
+    (sortedRepo?.length ?? 0) + (sortedAur?.length ?? 0) + (sortedFlatpak?.length ?? 0);
+  const needsVirtual =
+    (sortedRepo?.length ?? 0) > VIRTUAL_THRESHOLD ||
+    (sortedAur?.length ?? 0) > VIRTUAL_THRESHOLD ||
+    (sortedFlatpak?.length ?? 0) > VIRTUAL_THRESHOLD;
+
+  useEffect(() => {
+    if (!needsVirtual) return;
+    const el = scrollElRef.current;
+    if (!el) return;
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      setScrollTop(el.scrollTop);
+      setViewportH(el.clientHeight || 720);
+    };
+    const onScroll = () => {
+      if (!raf) raf = window.requestAnimationFrame(sync);
+    };
+    sync();
+    el.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [needsVirtual, scrollElRef]);
+
   const isEmptyQuery =
     state.query === "" &&
     !state.filters.installed_only &&
     !state.filters.orphans_only &&
-    allRows.length === 0;
+    totalCount === 0;
 
   if (isEmptyQuery) {
     return (
-      <div className="flex-1 overflow-auto p-4" ref={listRef}>
-        <EmptyState actions={emptyActions} />
+      <div className="flex-1 overflow-auto p-4" ref={scrollElRef}>
+        <EmptyState
+          actions={emptyActions}
+          recentSearches={recentSearches}
+          onPickRecent={onPickRecent}
+          onClearRecent={onClearRecent}
+        />
       </div>
     );
   }
@@ -55,9 +134,9 @@ export function StagedResults({
   const visibleLegs = state.carriedDone ? LEGS.filter((l) => l === "repo") : LEGS;
 
   return (
-    <div className="flex-1 overflow-auto px-4 pb-4 pt-2" ref={listRef}>
-      {state.query === "" && allRows.length > 0 && (
-        <p className="mb-2.5 rounded-md border border-border-subtle bg-card px-3 py-1.5 text-nano text-muted-foreground">
+    <div className="scroll-sticky-pad flex-1 overflow-auto overscroll-contain px-4 pb-4 pt-2" ref={scrollElRef}>
+      {state.query === "" && totalCount > 0 && (
+        <p className="mb-2.5 rounded-lg border border-border-subtle bg-card px-3 py-1.5 text-nano text-muted-foreground">
           {state.filters.orphans_only
             ? "Showing orphaned local packages — type to filter or clear orphans to search all sources."
             : state.filters.installed_only
@@ -67,8 +146,7 @@ export function StagedResults({
       )}
 
       {visibleLegs.map((leg) => {
-        const rawPkgs = state.groups[leg];
-        const pkgs = rawPkgs === null ? null : sortPackages(rawPkgs, sort);
+        const pkgs = sortedByLeg[leg];
         const isCollapsed = Boolean(collapsed[leg]);
         const activeId =
           !isCollapsed && selected && selected.stage === leg
@@ -82,6 +160,26 @@ export function StagedResults({
                 ? "Installed"
                 : LEG_META[leg].title
             : LEG_META[leg].title;
+
+        const useWindow = pkgs !== null && pkgs.length > VIRTUAL_THRESHOLD;
+        let startIdx = 0;
+        let endIdx = pkgs?.length ?? 0;
+        if (useWindow && pkgs) {
+          startIdx = Math.max(0, Math.floor(scrollTop / ROW_STRIDE_PX) - OVERSCAN_ROWS);
+          const visibleCount = Math.ceil(viewportH / ROW_STRIDE_PX) + OVERSCAN_ROWS * 2;
+          endIdx = Math.min(pkgs.length, startIdx + visibleCount);
+          // Always keep keyboard-selected row mounted inside the window.
+          if (selected && selected.stage === leg) {
+            const selIdx = pkgs.findIndex((p) => p.name === selected.name);
+            if (selIdx >= 0) {
+              if (selIdx < startIdx) startIdx = Math.max(0, selIdx - 4);
+              if (selIdx >= endIdx) endIdx = Math.min(pkgs.length, selIdx + 5);
+            }
+          }
+        }
+        const topPad = useWindow ? startIdx * ROW_STRIDE_PX : 0;
+        const bottomPad = useWindow && pkgs ? Math.max(0, (pkgs.length - endIdx) * ROW_STRIDE_PX) : 0;
+        const slice = pkgs ? (useWindow ? pkgs.slice(startIdx, endIdx) : pkgs) : null;
 
         return (
           <section key={leg} aria-label={`${LEG_META[leg].title} results`} className="mb-2">
@@ -121,15 +219,20 @@ export function StagedResults({
                   tabIndex={-1}
                   aria-activedescendant={activeId}
                   className="mt-1 space-y-0.5"
+                  style={
+                    useWindow
+                      ? { paddingTop: `${topPad}px`, paddingBottom: `${bottomPad}px` }
+                      : undefined
+                  }
                 >
-                  {pkgs?.map((pkg) => (
+                  {slice?.map((pkg) => (
                     <ResultRow
                       key={`${leg}/${pkg.name}`}
                       rowKey={`${leg}/${pkg.name}`}
                       leg={leg}
                       pkg={pkg}
                       selected={selected?.stage === leg && selected?.name === pkg.name}
-                      onSelect={() => onSelect({ stage: leg, name: pkg.name })}
+                      onSelectRow={handleSelectRow}
                     />
                   ))}
                 </div>
@@ -147,7 +250,7 @@ export function StagedResults({
         );
       })}
 
-      {allRows.length === 0 && state.done && (state.query !== "" || state.carriedDone) && (
+      {totalCount === 0 && state.done && (state.query !== "" || state.carriedDone) && (
         <p className="mt-3 rounded-lg border border-border bg-card px-3.5 py-3 text-xs text-muted-foreground">
           {state.query !== ""
             ? `Nothing matches “${state.query}” — try fewer filters or a shorter query.`
