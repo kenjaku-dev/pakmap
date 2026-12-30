@@ -68,6 +68,7 @@ extern "c" fn g_free(mem: ?*anyopaque) void;
 extern "c" fn g_error_free(err: *GError) void;
 
 extern "c" fn webkit_web_context_get_default() *WebKitWebContext;
+extern "c" fn webkit_web_context_set_cache_model(context: *WebKitWebContext, cache_model: c_int) void;
 extern "c" fn webkit_web_context_get_security_manager(context: *WebKitWebContext) *WebKitSecurityManager;
 extern "c" fn webkit_security_manager_register_uri_scheme_as_secure(sm: *WebKitSecurityManager, scheme: [*:0]const u8) void;
 extern "c" fn webkit_security_manager_register_uri_scheme_as_cors_enabled(sm: *WebKitSecurityManager, scheme: [*:0]const u8) void;
@@ -95,6 +96,12 @@ extern "c" fn webkit_web_view_load_uri(web_view: *WebKitWebView, uri: [*:0]const
 extern "c" fn webkit_web_view_set_background_color(web_view: *WebKitWebView, rgba: *const GdkRGBA) void;
 extern "c" fn webkit_web_view_get_settings(web_view: *WebKitWebView) *WebKitSettings;
 extern "c" fn webkit_settings_set_enable_developer_extras(settings: *WebKitSettings, enabled: c_int) void;
+extern "c" fn webkit_settings_set_enable_webgl(settings: *WebKitSettings, enabled: c_int) void;
+extern "c" fn webkit_settings_set_enable_webaudio(settings: *WebKitSettings, enabled: c_int) void;
+extern "c" fn webkit_settings_set_enable_mediasource(settings: *WebKitSettings, enabled: c_int) void;
+extern "c" fn webkit_settings_set_enable_media(settings: *WebKitSettings, enabled: c_int) void;
+extern "c" fn webkit_settings_set_enable_dns_prefetching(settings: *WebKitSettings, enabled: c_int) void;
+extern "c" fn webkit_settings_set_enable_page_cache(settings: *WebKitSettings, enabled: c_int) void;
 extern "c" fn webkit_web_view_evaluate_javascript(
     web_view: *WebKitWebView,
     script: [*]const u8,
@@ -367,6 +374,31 @@ fn onWindowDestroy(_: *GtkWidget, user_data: ?*anyopaque) callconv(.c) void {
     gtk_main_quit();
 }
 
+fn deferredWarmThread(host: *HostCtx) void {
+    defer _ = host.pending_workers.fetchSub(1, .acq_rel);
+    if (host.closing.load(.acquire)) return;
+    host.state.alpm_index.ensureLoaded() catch {};
+}
+
+fn onDeferredWarm(user_data: ?*anyopaque) callconv(.c) c_int {
+    const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return 0));
+    if (host.closing.load(.acquire)) return 0;
+
+    // Warm the in-memory ALPM index and run launch maintenance ONLY AFTER the
+    // UI is already painted & interactive so boot CPU/disk stay 100% focused on WebKit.
+    if (!host.state.skipLive()) {
+        _ = host.pending_workers.fetchAdd(1, .acq_rel);
+        if (std.Thread.spawn(.{}, deferredWarmThread, .{host})) |th| {
+            th.detach();
+        } else |_| {
+            _ = host.pending_workers.fetchSub(1, .acq_rel);
+        }
+    }
+    const emitter: service.EventEmitter = .{ .emit = HostCtx.emitPush, .ctx = host };
+    host.state.spawnBootMaintenance(emitter);
+    return 0; // G_SOURCE_REMOVE (one-shot)
+}
+
 fn onSmokeTick(user_data: ?*anyopaque) callconv(.c) c_int {
     const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return 0));
     const smoke_ms = host.smoke_ms orelse return 0;
@@ -459,10 +491,6 @@ pub fn runGui(
     var state = try service.GuiState.init(allocator, io, cli_cfg, environ_map, false);
     defer state.deinit();
 
-    // Pre-warm in-memory ALPM index concurrently with WebKitGTK startup.
-    const alpm_warm_thread = if (!state.skipLive()) state.alpm_index.spawnWarm() else null;
-    defer if (alpm_warm_thread) |th| th.join();
-
     var snap = try state.buildBootSnapshot(allocator);
     defer snap.deinit(allocator);
 
@@ -493,7 +521,9 @@ pub fn runGui(
     host.logStage("gtk init & boot snapshot ready");
 
     // Register custom `pakmap://app/` scheme as secure + CORS-enabled.
+    // Document viewer cache model avoids heavy browser HTTP disk cache setup at boot.
     const web_ctx = webkit_web_context_get_default();
+    webkit_web_context_set_cache_model(web_ctx, 0);
     const sec_mgr = webkit_web_context_get_security_manager(web_ctx);
     webkit_security_manager_register_uri_scheme_as_secure(sec_mgr, "pakmap");
     webkit_security_manager_register_uri_scheme_as_cors_enabled(sec_mgr, "pakmap");
@@ -516,8 +546,16 @@ pub fn runGui(
         .{ .red = 0.0667, .green = 0.0824, .blue = 0.1255, .alpha = 1.0 };
     webkit_web_view_set_background_color(webview, &bg);
 
+    // Disable heavy unused browser subsystems (WebGL/WebAudio/Media/DNS prefetch)
+    // to speed up WebKitWebProcess startup and trim memory footprint.
+    const wsettings = webkit_web_view_get_settings(webview);
+    webkit_settings_set_enable_webgl(wsettings, 0);
+    webkit_settings_set_enable_webaudio(wsettings, 0);
+    webkit_settings_set_enable_mediasource(wsettings, 0);
+    webkit_settings_set_enable_media(wsettings, 0);
+    webkit_settings_set_enable_dns_prefetching(wsettings, 0);
+    webkit_settings_set_enable_page_cache(wsettings, 0);
     if (devtools_enabled) {
-        const wsettings = webkit_web_view_get_settings(webview);
         webkit_settings_set_enable_developer_extras(wsettings, 1);
     }
 
@@ -545,8 +583,7 @@ pub fn runGui(
     if (smoke_ms != null) {
         _ = g_timeout_add(40, onSmokeTick, &host);
     } else {
-        const emitter: service.EventEmitter = .{ .emit = HostCtx.emitPush, .ctx = &host };
-        state.spawnBootMaintenance(emitter);
+        _ = g_timeout_add(1200, onDeferredWarm, &host);
     }
 
     gtk_main();

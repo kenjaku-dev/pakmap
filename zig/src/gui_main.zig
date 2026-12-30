@@ -22,7 +22,6 @@ fn writeStdout(msg: []const u8) void {
 
 pub fn main(init: std.process.Init) !void {
     const gpa = init.gpa;
-    const io = init.io;
     const env = init.environ_map;
 
     var args_it = try std.process.Args.Iterator.initAllocator(init.minimal.args, gpa);
@@ -59,6 +58,17 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
-    const code = try host.runGui(gpa, io, cli_cfg, env);
+    // GTK3/GLib/WebKit2GTK mutate glibc's `char **environ` via setenv()/unsetenv(),
+    // invalidating the raw environ slice captured by `init.io`. Snapshot an owned,
+    // immutable PosixBlock before any GUI library initializes so worker-thread
+    // `std.process.spawn` calls never dereference a reallocated/freed environ entry.
+    var safe_env_block = try env.createPosixBlock(gpa, .{});
+    defer safe_env_block.deinit(gpa);
+    var safe_threaded: std.Io.Threaded = .init(gpa, .{
+        .environ = .{ .block = safe_env_block },
+    });
+    defer safe_threaded.deinit();
+
+    const code = try host.runGui(gpa, safe_threaded.io(), cli_cfg, env);
     if (code != 0) std.process.exit(code);
 }
