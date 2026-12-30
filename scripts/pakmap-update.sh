@@ -112,6 +112,23 @@ installed_version() {
   printf '%s\n' "$out" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true
 }
 
+# Print "lt", "eq", or "gt" comparing two dotted numeric versions (e.g. 2.3.0 vs 2.0.1).
+semver_cmp() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    sub(/^v/, "", a); sub(/^v/, "", b)
+    sub(/[-+].*$/, "", a); sub(/[-+].*$/, "", b)
+    na = split(a, ap, "."); nb = split(b, bp, ".")
+    n = (na > nb ? na : nb)
+    for (i = 1; i <= n; i++) {
+      ai = (i <= na ? ap[i] + 0 : 0)
+      bi = (i <= nb ? bp[i] + 0 : 0)
+      if (ai < bi) { print "lt"; exit }
+      if (ai > bi) { print "gt"; exit }
+    }
+    print "eq"
+  }'
+}
+
 normalize_version() {
   printf '%s' "$1" | sed 's/^v//' | sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^/[:space:]]*\)$/\1/p'
 }
@@ -197,14 +214,20 @@ else
 fi
 
 CUR_CLI="$(installed_version "$CLI_DEST")"
+VER_CMP=""
+if [[ -n "$CUR_CLI" ]]; then
+  VER_CMP="$(semver_cmp "$CUR_CLI" "$VERSION")"
+fi
 
 if [[ $CHECK_ONLY -eq 1 ]]; then
   log "installed CLI : ${CUR_CLI:+v}${CUR_CLI:-none} ($CLI_DEST)"
   log "target release: v$VERSION"
   log "installed GUI : $([[ $GUI_HAVE -eq 1 ]] && echo yes || echo no) ($GUI_DEST)"
   log "update GUI    : $([[ $GUI_DO -eq 1 ]] && echo yes || echo no)"
-  if [[ "$CUR_CLI" == "$VERSION" ]]; then
+  if [[ "$VER_CMP" == "eq" ]]; then
     log "status        : up to date"
+  elif [[ "$VER_CMP" == "gt" ]]; then
+    log "status        : ahead of release (v$CUR_CLI > v$VERSION — release may still be publishing)"
   elif [[ -z "$CUR_CLI" ]]; then
     log "status        : not installed (run pakmap-update to install v$VERSION)"
   else
@@ -213,7 +236,14 @@ if [[ $CHECK_ONLY -eq 1 ]]; then
   exit 0
 fi
 
-if [[ $FORCE -eq 0 && $GUI_WANT -eq 0 && "$CUR_CLI" == "$VERSION" && ( $GUI_DO -eq 0 || $GUI_HAVE -eq 1 ) ]]; then
+# Prevent silent downgrade when local/source build is newer than GitHub /releases/latest.
+if [[ $FORCE -eq 0 && -z "$TARGET_VERSION" && "$VER_CMP" == "gt" ]]; then
+  log "refusing downgrade: installed pakmap v$CUR_CLI is newer than latest GitHub release v$VERSION ($CLI_DEST)"
+  log "if a new release is still building, wait for it to finish; or pass --force / --version v$VERSION"
+  exit 0
+fi
+
+if [[ $FORCE -eq 0 && $GUI_WANT -eq 0 && "$VER_CMP" == "eq" && ( $GUI_DO -eq 0 || $GUI_HAVE -eq 1 ) ]]; then
   log "already up to date: pakmap v$VERSION ($CLI_DEST)"
   log "use --force to reinstall"
   exit 0
