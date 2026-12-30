@@ -162,7 +162,22 @@ if [[ $FROM_SOURCE -eq 1 ]]; then
   fi
   log "installed source build -> $CLI_DEST ($("$CLI_DEST" --version 2>/dev/null || echo ok))"
   if [[ $GUI_DO -eq 1 ]]; then
-    log "NOTE: --from-source rebuilds the Zig CLI only; omit --from-source to update GUI from releases"
+    if command -v pnpm >/dev/null 2>&1; then
+      log "building React frontend + pure-zig-webui GUI (ReleaseSmall, -Dcpu=baseline) ..."
+      ( cd "$REPO_ROOT/gui" && pnpm build )
+      ( cd "$REPO_ROOT/zig" && zig build -Dgui=true -Doptimize=ReleaseSmall -Dcpu=baseline )
+      GUI_BIN="$REPO_ROOT/zig/zig-out/bin/pakmap-gui"
+      if [[ -f "$GUI_BIN" ]]; then
+        if [[ $SUDO == sudo ]]; then
+          sudo install -Dm755 "$GUI_BIN" "$GUI_DEST"
+        else
+          install -Dm755 "$GUI_BIN" "$GUI_DEST"
+        fi
+        log "installed source GUI -> $GUI_DEST ($("$GUI_DEST" --version 2>/dev/null || echo ok))"
+      fi
+    else
+      log "NOTE: pnpm not found in PATH — skipped GUI rebuild (CLI updated)"
+    fi
   fi
   exit 0
 fi

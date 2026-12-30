@@ -1,20 +1,16 @@
-# AB workspace: root package `pakmap` (CLI/TUI) + `gui/src-tauri` (Tauri 2.12 GUI).
-# default-members keeps bare cargo commands (CI rust job, Makefile, install.sh)
-# operating on the CLI crate exactly as before — GUI gates use explicit -p/--workspace.
 [workspace]
 resolver = "3"
-members = ["gui/src-tauri"]
+members = ["."]
 default-members = ["."]
 
 [workspace.package]
-# Tauri 2.12 policy is stable-3 (MSRV 1.90); local toolchain far ahead.
 rust-version = "1.90"
 
 [package]
 name = "pakmap"
 version = "2.3.0"
 edition = "2024"
-description = "Fast Arch Linux package explorer (Zig CLI/TUI/RPC + Tauri 2 GUI)"
+description = "Fast Arch Linux package explorer (Zig CLI/TUI/RPC + pure-zig-webui GUI)"
 authors = ["achraf"]
 license = "MIT"
 repository = "https://github.com/kenjaku-dev/pakmap"

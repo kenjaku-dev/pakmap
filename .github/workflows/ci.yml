@@ -57,6 +57,10 @@ jobs:
               - '.github/workflows/pages.yml'
             gui:
               - 'gui/**'
+              - 'zig/src/gui/**'
+              - 'zig/src/gui_main.zig'
+              - 'zig/build.zig'
+              - 'zig/build.zig.zon'
               - '.github/workflows/ci.yml'
 
   rust:
@@ -174,33 +178,24 @@ jobs:
           ./zig-out/bin/pakmap-zig --version
 
   gui:
-    name: GUI (frontend build · clippy · check)
+    name: GUI (frontend · E2E · pure-zig-webui smoke)
     needs: changes
     if: needs.changes.outputs.gui == 'true'
     runs-on: ubuntu-latest
     container: archlinux:latest
-    timeout-minutes: 30
-    env:
-      CARGO_INCREMENTAL: "0"
+    timeout-minutes: 25
     steps:
       - name: Trust workspace in container
         run: |
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --noconfirm
-          # chromium carries every shared lib playwright's downloaded browser
-          # needs (webkit2gtk drives cargo check/tauri, librsvg regenerates icons,
-          # xvfb/dbus/ttf-dejavu drive the embedded-asset boot smoke below).
-          pacman -S --noconfirm --needed base-devel rust git pkgconf pacman nodejs npm webkit2gtk-4.1 librsvg chromium xorg-server-xvfb dbus ttf-dejavu
+          # chromium drives both Playwright E2E and the pure-zig-webui headless boot smoke.
+          pacman -S --noconfirm --needed base-devel zig pcre2 git pkgconf pacman nodejs npm chromium ttf-dejavu
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@v4
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: '. -> target'
 
       - uses: pnpm/action-setup@v4
         with:
@@ -221,7 +216,7 @@ jobs:
       - name: Build frontend (typecheck + vite)
         run: pnpm --dir gui build
 
-      - name: Unit tests (stream reducer)
+      - name: Unit tests (Vitest)
         run: pnpm --dir gui test
 
       - name: Cache Playwright browsers
@@ -230,27 +225,17 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playw-${{ runner.os }}-${{ hashFiles('gui/pnpm-lock.yaml') }}
 
-      - name: E2E battery (vitest-level flows + axe scans, mock gateway)
+      - name: E2E battery (59 specs + axe scans, mock gateway)
         run: |
           pnpm --dir gui exec playwright install chromium
           pnpm --dir gui exec playwright test
 
-      - name: Clippy (gui crate)
-        run: cargo clippy -p pakmap-gui --locked --all-targets -- -D warnings
-
-      # The GUI test binaries link against webkit2gtk — this job installs it,
-      # the Rust job deliberately does not. Keep every GUI-crate test here.
-      - name: IPC execution-context gate (gui crate)
-        run: PAKMAP_SKIP_LIVE=1 cargo test --locked -p pakmap-gui --test command_context
-
-      - name: Boot smoke (xvfb, embedded-asset debug build)
+      - name: Build pure-zig-webui binary & headless boot smoke
         run: |
-          # The gate the browser-only e2e cannot cover: the packed webview app
-          # boots, loads its embedded frontend, and issues IPC (exit 3 would
-          # mean a "Connection refused" webview — the bug that shipped v0.8.0
-          # before this existed).
-          cargo build -p pakmap-gui --locked --features tauri/custom-protocol
-          xvfb-run -a dbus-run-session -- env PAKMAP_GUI_SMOKE_MS=12000 ./target/debug/pakmap-gui
+          (cd zig && zig fmt --check . && zig build -Dgui=true -Doptimize=ReleaseSmall -Dcpu=baseline)
+          ls -lh zig/zig-out/bin/pakmap-gui
+          ./zig/zig-out/bin/pakmap-gui --version
+          PAKMAP_SKIP_LIVE=1 PAKMAP_GUI_SMOKE_MS=15000 ./zig/zig-out/bin/pakmap-gui
 
   landing:
     name: Landing (lint · typecheck · build)

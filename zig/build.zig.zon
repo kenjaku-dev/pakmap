@@ -8,6 +8,10 @@
             .url = "https://github.com/rockorager/libvaxis/archive/30c30956989939af5a919b016e56aa6f8cda26e3.tar.gz",
             .hash = "vaxis-0.6.0-BWNV_O8ODQBFLRjA4D0q75pHPh63iPu_v0yhpCwsAMaM",
         },
+        .zig_webui = .{
+            .url = "git+https://github.com/webui-dev/pure-zig-webui#d7b26feb6dd7b3377f403de97ba1e6db5350add3",
+            .hash = "zig_webui-2.5.0-beta.4-M4z7zRSmDADqQAIOeLJf6JSTlFKn8CbHS8spVGzuyK6B",
+        },
     },
     .paths = .{
         "build.zig",

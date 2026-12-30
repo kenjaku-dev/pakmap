@@ -1,0 +1,307 @@
+// Real IPC gateway over `webui-dev/pure-zig-webui` (`pakmap-gui` Zig backend).
+// Talks to Zig through `window.webui.call("pakmap_rpc", json)` and receives
+// streamed search/operation/tray pushes via `window.__PAKMAP_PUSH__`.
+import type {
+  AppImageEntry,
+  ConfigFlags,
+  ConfigSummary,
+  EffectiveConfig,
+  GuiError,
+  NewsItemDto,
+  OpMessage,
+  OpRequest,
+  PackageDto,
+  PkgbuildResult,
+  SearchEvent,
+  SearchFilters,
+  SettingsTarget,
+  StatsDto,
+  UpdatesResult,
+} from "../types";
+
+export type SearchEventSink = (event: SearchEvent) => void;
+
+interface WebUiBridge {
+  isConnected?: () => boolean;
+  call: (name: string, ...args: unknown[]) => Promise<string>;
+}
+
+declare global {
+  interface Window {
+    webui?: WebUiBridge;
+    __PAKMAP_PUSH__?: (eventName: string, payload: unknown) => void;
+  }
+}
+
+type RpcEnvelope<T> =
+  | { ok: true; result: T }
+  | { ok: false; error: GuiError };
+
+// Stream registries keyed by backend generation / op_id, with tiny early-event
+// buffers so events that beat the Promise resolution are never dropped.
+const searchSinks = new Map<number, SearchEventSink>();
+const earlySearchEvents = new Map<number, SearchEvent[]>();
+
+const opSinks = new Map<number, (msg: OpMessage) => void>();
+const earlyOpMessages = new Map<number, OpMessage[]>();
+
+const trayListeners = new Set<() => void>();
+
+function installPushDispatcher(): void {
+  if (typeof window === "undefined") return;
+  window.__PAKMAP_PUSH__ = (eventName: string, payload: unknown) => {
+    if (eventName === "search_stage" && payload && typeof payload === "object") {
+      const ev = payload as SearchEvent;
+      const sink = searchSinks.get(ev.generation);
+      if (sink) {
+        sink(ev);
+        if (ev.stage === "done") searchSinks.delete(ev.generation);
+      } else {
+        const buf = earlySearchEvents.get(ev.generation) ?? [];
+        buf.push(ev);
+        earlySearchEvents.set(ev.generation, buf);
+      }
+      return;
+    }
+
+    if (eventName === "op_message" && payload && typeof payload === "object") {
+      const msg = payload as OpMessage;
+      const sink = opSinks.get(msg.op_id);
+      if (sink) {
+        sink(msg);
+        if (msg.kind === "done") opSinks.delete(msg.op_id);
+      } else {
+        const buf = earlyOpMessages.get(msg.op_id) ?? [];
+        buf.push(msg);
+        earlyOpMessages.set(msg.op_id, buf);
+      }
+      return;
+    }
+
+    if (eventName === "tray:check-updates") {
+      for (const fn of trayListeners) fn();
+    }
+  };
+}
+
+installPushDispatcher();
+
+async function waitForBridge(timeoutMs = 8000): Promise<WebUiBridge> {
+  if (typeof window !== "undefined" && !window.__PAKMAP_PUSH__) {
+    installPushDispatcher();
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const w = typeof window !== "undefined" ? window.webui : undefined;
+    if (w && typeof w.call === "function") {
+      if (typeof w.isConnected !== "function" || w.isConnected()) {
+        return w;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  const w = typeof window !== "undefined" ? window.webui : undefined;
+  if (w && typeof w.call === "function") return w;
+  throw normalizeGuiError({
+    code: "bridge_unavailable",
+    message: "Zig WebUI bridge did not connect in time",
+    hint: "Restart pakmap-gui or check local loopback connectivity",
+  });
+}
+
+async function rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const bridge = await waitForBridge();
+  const raw = await bridge.call("pakmap_rpc", JSON.stringify({ method, params }));
+  let env: RpcEnvelope<T>;
+  try {
+    env = JSON.parse(raw) as RpcEnvelope<T>;
+  } catch (e) {
+    throw normalizeGuiError({
+      code: "invalid_rpc_reply",
+      message: `Malformed response from Zig backend for ${method}: ${String(e)}`,
+      hint: null,
+    });
+  }
+  if (!env.ok) {
+    throw normalizeGuiError(env.error);
+  }
+  return env.result;
+}
+
+export async function startSearch(
+  query: string,
+  filters: SearchFilters,
+  sink: SearchEventSink,
+): Promise<{ generation: number }> {
+  const generation = await rpc<number>("search", {
+    query,
+    filters,
+    async_mode: true,
+  });
+  searchSinks.set(generation, sink);
+  const buffered = earlySearchEvents.get(generation);
+  if (buffered) {
+    earlySearchEvents.delete(generation);
+    for (const ev of buffered) {
+      sink(ev);
+      if (ev.stage === "done") searchSinks.delete(generation);
+    }
+  }
+  return { generation };
+}
+
+export function cancelSearch(): Promise<number> {
+  searchSinks.clear();
+  earlySearchEvents.clear();
+  return rpc<number>("cancel_search");
+}
+
+export function getConfigSummary(): Promise<ConfigSummary> {
+  return rpc<ConfigSummary>("get_config_summary");
+}
+
+export function getPackageInfo(name: string): Promise<PackageDto> {
+  return rpc<PackageDto>("package_info", { name });
+}
+
+export async function runOp(
+  request: OpRequest,
+  sink: (msg: OpMessage) => void,
+): Promise<number> {
+  const opId = await rpc<number>("run_op", { op: request });
+  opSinks.set(opId, sink);
+  const buffered = earlyOpMessages.get(opId);
+  if (buffered) {
+    earlyOpMessages.delete(opId);
+    for (const msg of buffered) {
+      sink(msg);
+      if (msg.kind === "done") opSinks.delete(opId);
+    }
+  }
+  return opId;
+}
+
+export function cancelOperation(opId: number): Promise<boolean> {
+  return rpc<boolean>("cancel_operation", { opId });
+}
+
+export function dropOperation(opId: number): Promise<void> {
+  opSinks.delete(opId);
+  earlyOpMessages.delete(opId);
+  return rpc<void>("drop_operation", { opId });
+}
+
+export function getConfigFlags(): Promise<ConfigFlags> {
+  return rpc<ConfigFlags>("get_config_flags");
+}
+
+export function getEffectiveConfig(): Promise<EffectiveConfig> {
+  return rpc<EffectiveConfig>("get_effective_config");
+}
+
+export async function setConfigEntry(
+  key: string,
+  value: string,
+  target: SettingsTarget,
+  create: boolean,
+): Promise<void> {
+  await rpc<unknown>("set_config_entry", { key, value, target, create });
+}
+
+export async function unsetConfigEntry(
+  key: string,
+  target: SettingsTarget,
+): Promise<void> {
+  await rpc<unknown>("unset_config_entry", { key, target });
+}
+
+export async function mainWindowReady(): Promise<void> {
+  await rpc<unknown>("main_window_ready");
+}
+
+export function getMaintenanceNote(): Promise<string | null> {
+  return rpc<string | null>("maintenance_note");
+}
+
+export function getUpdates(force = false): Promise<UpdatesResult> {
+  return rpc<UpdatesResult>("get_updates", force ? { force: true } : {});
+}
+
+export function getNews(): Promise<NewsItemDto[]> {
+  return rpc<NewsItemDto[]>("get_news");
+}
+
+export function getStats(): Promise<StatsDto> {
+  return rpc<StatsDto>("get_stats");
+}
+
+export function getAppImageEntries(): Promise<AppImageEntry[]> {
+  return rpc<AppImageEntry[]>("appimage_list");
+}
+
+export function integrateAppImage(
+  path: string,
+  name: string | null,
+): Promise<AppImageEntry> {
+  return rpc<AppImageEntry>("appimage_integrate", { path, name });
+}
+
+export function installAppImage(
+  url: string,
+  sha256: string | null,
+  allowUnverified: boolean,
+  name: string | null,
+): Promise<AppImageEntry> {
+  return rpc<AppImageEntry>("appimage_install", {
+    url,
+    sha256,
+    allowUnverified,
+    name,
+  });
+}
+
+export async function removeAppImage(id: string): Promise<void> {
+  await rpc<unknown>("appimage_remove", { id });
+}
+
+export function getPkgbuild(
+  name: string,
+  fetch: boolean | null,
+): Promise<PkgbuildResult> {
+  return rpc<PkgbuildResult>("get_pkgbuild", { name, fetch });
+}
+
+export async function openPackageUrl(name: string, url: string): Promise<void> {
+  await rpc<unknown>("open_package_url", { name, url });
+}
+
+export async function onTrayCheckUpdates(handler: () => void): Promise<() => void> {
+  trayListeners.add(handler);
+  return () => {
+    trayListeners.delete(handler);
+  };
+}
+
+export async function openExternal(url: string, name: string): Promise<void> {
+  await rpc<unknown>("open_package_url", {
+    name: name.trim() || "external",
+    url,
+  });
+}
+
+export function normalizeGuiError(err: unknown): GuiError {
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    typeof (err as { code: unknown }).code === "string"
+  ) {
+    const e = err as { code: string; message?: unknown; hint?: unknown };
+    return {
+      code: e.code,
+      message: typeof e.message === "string" ? e.message : String(e.message ?? ""),
+      hint: typeof e.hint === "string" ? e.hint : null,
+    };
+  }
+  return { code: "unknown", message: String(err), hint: null };
+}

@@ -5,27 +5,27 @@
 pkgname=pakmap-gui
 pkgver=2.3.0
 pkgrel=1
-pkgdesc="Desktop package explorer for Arch — search pacman repos, the AUR and Flatpak (Tauri companion to the pakmap TUI)"
+pkgdesc="Desktop package explorer for Arch — search pacman repos, the AUR and Flatpak (Zig + pure-zig-webui GUI)"
 arch=('x86_64')
 url="https://github.com/kenjaku-dev/pakmap"
 license=('MIT')
-depends=('webkit2gtk-4.1' 'gtk3' 'polkit' 'pacman' 'git' 'pacman-contrib' 'libayatana-appindicator')
-makedepends=('cargo' 'nodejs' 'pnpm')
-optdepends=('flatpak: Flatpak source search, updates and install/remove')
+depends=('pacman' 'pcre2' 'polkit' 'git' 'pacman-contrib')
+makedepends=('zig' 'nodejs' 'pnpm')
+optdepends=(
+  'chromium: recommended app-mode desktop window'
+  'firefox: alternative app-mode desktop window'
+  'flatpak: Flatpak source search, updates and install/remove'
+)
 provides=('pakmap-gui')
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/kenjaku-dev/pakmap/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=('SKIP')  # replaced with the real sum at publish time
-options=('!strip')  # release profile has strip = true (opt-level "z" + lto)
 
 build() {
   cd "pakmap-${pkgver}/gui"
   pnpm install --frozen-lockfile
-  pnpm build                       # frontend dist/ (mock gateway tree-shaken in prod)
-  cd ..
-  export CARGO_TARGET_DIR="${srcdir}/target"
-  # tauri/custom-protocol embeds dist/ — without it the binary loads devUrl
-  # and the webview shows "Connection refused".
-  cargo build --release --locked -p pakmap-gui --features tauri/custom-protocol
+  pnpm build                       # frontend dist/ (embedded into Zig binary)
+  cd ../zig
+  zig build -Dgui=true -Doptimize=ReleaseSmall -Dcpu=baseline
 }
 
 check() {
@@ -38,7 +38,7 @@ package() {
   cd "pakmap-${pkgver}"
   _bindir="${pkgdir}/usr/bin"
   _prefix="${pkgdir}/usr"
-  install -Dm755 "${srcdir}/target/release/pakmap-gui" "${_bindir}/pakmap-gui"
+  install -Dm755 "zig/zig-out/bin/pakmap-gui" "${_bindir}/pakmap-gui"
   install -Dm644 gui/desktop/pakmap-gui.desktop \
     "${_prefix}/share/applications/pakmap-gui.desktop"
   install -Dm644 gui/desktop/pakmap-gui.metainfo.xml \
@@ -47,11 +47,11 @@ package() {
     "${_prefix}/share/doc/pakmap-gui/screenshots/pakmap-search.png"
   install -Dm644 gui/desktop/screenshots/pakmap-updates.png \
     "${_prefix}/share/doc/pakmap-gui/screenshots/pakmap-updates.png"
-  install -Dm644 gui/src-tauri/icons/32x32.png \
+  install -Dm644 gui/desktop/icons/32x32.png \
     "${_prefix}/share/icons/hicolor/32x32/apps/pakmap-gui.png"
-  install -Dm644 gui/src-tauri/icons/128x128.png \
+  install -Dm644 gui/desktop/icons/128x128.png \
     "${_prefix}/share/icons/hicolor/128x128/apps/pakmap-gui.png"
-  install -Dm644 gui/src-tauri/icons/128x128@2x.png \
+  install -Dm644 gui/desktop/icons/128x128@2x.png \
     "${_prefix}/share/icons/hicolor/256x256/apps/pakmap-gui.png"
   install -Dm644 LICENSE "${_prefix}/share/licenses/${pkgname}/LICENSE"
   install -Dm644 README.md "${_prefix}/share/doc/${pkgname}/README.md"

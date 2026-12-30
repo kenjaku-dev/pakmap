@@ -2,9 +2,9 @@
 // In mock mode (VITE_PAKMAP_MOCK_IPC=1, dev/E2E only) everything routes through
 // the scripted gateway; in production the env replacement is a compile-time
 // false and the mock module is tree-shaken out of the bundle.
-import * as realGateway from "./tauriGateway";
+import * as realGateway from "./zigGateway";
 import * as mockGateway from "./mockIpc";
-import { normalizeGuiError } from "./tauriGateway";
+import { normalizeGuiError } from "./zigGateway";
 import type {
   AppImageEntry,
   ConfigFlags,

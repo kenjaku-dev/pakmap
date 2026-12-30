@@ -27,7 +27,7 @@ import type {
   StatsDto,
   UpdatesResult,
 } from "../types";
-import { normalizeGuiError } from "./tauriGateway";
+import { normalizeGuiError } from "./zigGateway";
 
 export type SearchEventSink = (event: SearchEvent) => void;
 

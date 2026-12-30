@@ -1,0 +1,59 @@
+//! Standalone `pakmap-gui` binary entry point (Pure Zig `0.17.1` + `webui-dev/pure-zig-webui`).
+//! Embeds the built `gui/dist/` React frontend and executes every backend operation directly
+//! on pakmap's native Zig core (`libalpm`, `libpcre2-8`, AUR, Flatpak, AppImage, 79-key settings).
+const std = @import("std");
+const linux = std.os.linux;
+const version = @import("version.zig");
+const host = @import("gui/host.zig");
+
+fn writeStdout(msg: []const u8) void {
+    var off: usize = 0;
+    while (off < msg.len) {
+        const rc = linux.write(linux.STDOUT_FILENO, msg.ptr + off, msg.len - off);
+        const e = linux.errno(rc);
+        if (e == .INTR) continue;
+        if (e != .SUCCESS) break;
+        off += rc;
+    }
+}
+
+pub fn main(init: std.process.Init) !void {
+    const gpa = init.gpa;
+    const io = init.io;
+    const env = init.environ_map;
+
+    var args_it = try std.process.Args.Iterator.initAllocator(init.minimal.args, gpa);
+    defer args_it.deinit();
+    _ = args_it.next(); // argv[0]
+
+    var cli_cfg: ?[]const u8 = null;
+    while (args_it.next()) |arg| {
+        if (std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-V")) {
+            writeStdout("pakmap-gui " ++ version.pakmap_version ++ "\n");
+            return;
+        }
+        if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
+            writeStdout(
+                "pakmap-gui " ++ version.pakmap_version ++ " — Native Zig + pure-zig-webui desktop frontend for pakmap\n\n" ++
+                    "Usage:\n" ++
+                    "  pakmap-gui [--config <path>] [--version] [--help]\n\n" ++
+                    "Environment:\n" ++
+                    "  PAKMAP_GUI_DEV_URL=<url>     Connect to a running Vite dev server instead of embedded assets\n" ++
+                    "  PAKMAP_GUI_SMOKE_MS=<ms>     Headless boot-smoke timeout (exit 0=ok, 3=no-ipc, 4=over-budget)\n" ++
+                    "  PAKMAP_GUI_FPBUDGET_MS=<ms>  Max first-IPC budget in ms for smoke mode\n",
+            );
+            return;
+        }
+        if (std.mem.eql(u8, arg, "--config")) {
+            cli_cfg = args_it.next();
+            continue;
+        }
+        if (std.mem.startsWith(u8, arg, "--config=")) {
+            cli_cfg = arg["--config=".len..];
+            continue;
+        }
+    }
+
+    const code = try host.runGui(gpa, io, cli_cfg, env);
+    if (code != 0) std.process.exit(code);
+}

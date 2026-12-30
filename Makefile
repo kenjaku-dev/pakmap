@@ -90,27 +90,28 @@ clean: ## Clean target
 run: ## Quick run, e.g. make run Q=firefox
 	cargo run -- $(Q) --limit 5
 
-gui-dev: ## Run the desktop GUI in dev mode (hot reload)
-	cd gui && pnpm tauri dev
+gui-dev: ## Run the desktop GUI in dev mode (Vite HMR + pure-zig-webui)
+	@echo "Start Vite with: pnpm --dir gui dev"
+	@echo "Then run: PAKMAP_GUI_DEV_URL=http://127.0.0.1:5173/ make zig-gui-dev"
 
-gui-release: ## Release build of the GUI binary (dist/ + cargo, assets embedded via tauri/custom-protocol)
+gui-release: ## Release build of the pure-zig-webui GUI binary (gui/dist/ embedded in Zig ~1.8 MB)
 	cd gui && pnpm install --frozen-lockfile
 	cd gui && pnpm build
-	cargo build --release --locked -p pakmap-gui --features tauri/custom-protocol
-	@ls -lh target/release/pakmap-gui
+	cd zig && zig build -Dgui=true -Doptimize=ReleaseSmall -Dcpu=baseline
+	@ls -lh zig/zig-out/bin/pakmap-gui
 
-gui-e2e: ## GUI battery (vitest axe/e2e via Playwright, mock gateway)
+gui-e2e: ## GUI battery (vitest + Playwright E2E + axe, mock gateway)
 	cd gui && pnpm test
 	cd gui && pnpm exec playwright test
 
 install-gui: ## Install GUI + .desktop + hicolor icons (DESTDIR/PREFIX aware). Run `make gui-release` first, as your user
-	@test -x target/release/pakmap-gui || { \
-	  echo "target/release/pakmap-gui not built yet."; \
+	@test -x zig/zig-out/bin/pakmap-gui || { \
+	  echo "zig/zig-out/bin/pakmap-gui not built yet."; \
 	  echo "Run 'make gui-release' as your user first — NOT under sudo:"; \
 	  echo "sudo strips PATH (~/.local/bin), so the pnpm build cannot run there."; \
 	  exit 1; \
 	}
-	install -Dm755 target/release/pakmap-gui $(DESTDIR)$(PREFIX)/bin/pakmap-gui
+	install -Dm755 zig/zig-out/bin/pakmap-gui $(DESTDIR)$(PREFIX)/bin/pakmap-gui
 	$(MAKE) install-gui-assets DESTDIR=$(DESTDIR) PREFIX=$(PREFIX)
 	@echo "Installed pakmap-gui to $(DESTDIR)$(PREFIX)/bin"
 
@@ -119,9 +120,9 @@ install-gui-assets: ## .desktop + icons + AppStream metadata (AUR package() reus
 	install -Dm644 gui/desktop/pakmap-gui.metainfo.xml $(DESTDIR)$(PREFIX)/share/metainfo/pakmap-gui.metainfo.xml
 	install -Dm644 gui/desktop/screenshots/pakmap-search.png  $(DESTDIR)$(PREFIX)/share/doc/pakmap-gui/screenshots/pakmap-search.png
 	install -Dm644 gui/desktop/screenshots/pakmap-updates.png $(DESTDIR)$(PREFIX)/share/doc/pakmap-gui/screenshots/pakmap-updates.png
-	install -Dm644 gui/src-tauri/icons/32x32.png      $(DESTDIR)$(PREFIX)/share/icons/hicolor/32x32/apps/pakmap-gui.png
-	install -Dm644 gui/src-tauri/icons/128x128.png    $(DESTDIR)$(PREFIX)/share/icons/hicolor/128x128/apps/pakmap-gui.png
-	install -Dm644 gui/src-tauri/icons/128x128@2x.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/pakmap-gui.png
+	install -Dm644 gui/desktop/icons/32x32.png      $(DESTDIR)$(PREFIX)/share/icons/hicolor/32x32/apps/pakmap-gui.png
+	install -Dm644 gui/desktop/icons/128x128.png    $(DESTDIR)$(PREFIX)/share/icons/hicolor/128x128/apps/pakmap-gui.png
+	install -Dm644 gui/desktop/icons/128x128@2x.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/pakmap-gui.png
 
 uninstall-gui: ## Remove GUI binary + .desktop + icons + metadata (same DESTDIR/PREFIX)
 	rm -f $(DESTDIR)$(PREFIX)/bin/pakmap-gui

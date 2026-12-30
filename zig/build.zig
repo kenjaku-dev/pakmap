@@ -1,8 +1,82 @@
 const std = @import("std");
 
+fn mimeForPath(path: []const u8) []const u8 {
+    if (std.mem.endsWith(u8, path, ".html")) return "text/html; charset=utf-8";
+    if (std.mem.endsWith(u8, path, ".js") or std.mem.endsWith(u8, path, ".mjs")) return "text/javascript; charset=utf-8";
+    if (std.mem.endsWith(u8, path, ".css")) return "text/css; charset=utf-8";
+    if (std.mem.endsWith(u8, path, ".svg")) return "image/svg+xml";
+    if (std.mem.endsWith(u8, path, ".png")) return "image/png";
+    if (std.mem.endsWith(u8, path, ".ico")) return "image/x-icon";
+    if (std.mem.endsWith(u8, path, ".json")) return "application/json; charset=utf-8";
+    if (std.mem.endsWith(u8, path, ".woff2")) return "font/woff2";
+    if (std.mem.endsWith(u8, path, ".wasm")) return "application/wasm";
+    return "application/octet-stream";
+}
+
+fn generateGuiAssetsModule(b: *std.Build, dist_rel: []const u8) *std.Build.Module {
+    const io = b.graph.io;
+    const gpa = b.allocator;
+    const wf = b.addWriteFiles();
+
+    var code: std.ArrayList(u8) = .empty;
+    code.appendSlice(gpa,
+        \\//! Auto-generated embedded frontend asset table from `../gui/dist`.
+        \\pub const Asset = struct {
+        \\    path: []const u8,
+        \\    mime: []const u8,
+        \\    bytes: []const u8,
+        \\};
+        \\pub const files = [_]Asset{
+        \\
+    ) catch @panic("OOM");
+
+    const dir = b.root.root_dir.handle.openDir(io, dist_rel, .{ .iterate = true }) catch |err| {
+        std.debug.panic("pakmap-gui requires built frontend in `{s}` (run `pnpm --dir gui build` first): {s}", .{ dist_rel, @errorName(err) });
+    };
+    defer dir.close(io);
+
+    var walker = dir.walk(gpa) catch @panic("OOM");
+    defer walker.deinit();
+
+    var count: usize = 0;
+    while (walker.next(io) catch @panic("walk failed")) |entry| {
+        if (entry.kind != .file) continue;
+        // Copy file into WriteFiles staging tree so `@embedFile` stays inside the module root
+        const src_rel = std.fs.path.join(gpa, &.{ dist_rel, entry.path }) catch @panic("OOM");
+        const stage_rel = std.fmt.allocPrint(gpa, "dist/{s}", .{entry.path}) catch @panic("OOM");
+        _ = wf.addCopyFile(b.path(src_rel), stage_rel);
+
+        // Normalize URL path separators to `/`
+        const url_path = gpa.dupe(u8, entry.path) catch @panic("OOM");
+        for (url_path) |*ch| {
+            if (ch.* == '\\') ch.* = '/';
+        }
+        const mime = mimeForPath(url_path);
+        const line = std.fmt.allocPrint(
+            gpa,
+            "    .{{ .path = \"{s}\", .mime = \"{s}\", .bytes = @embedFile(\"{s}\") }},\n",
+            .{ url_path, mime, stage_rel },
+        ) catch @panic("OOM");
+        code.appendSlice(gpa, line) catch @panic("OOM");
+        count += 1;
+    }
+
+    if (count == 0) {
+        @panic("pakmap-gui: ../gui/dist contains 0 files — run `pnpm --dir gui build` first");
+    }
+
+    code.appendSlice(gpa, "};\n") catch @panic("OOM");
+    const assets_file = wf.add("gui_assets.zig", code.items);
+    return b.createModule(.{
+        .root_source_file = assets_file,
+    });
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    const build_gui = b.option(bool, "gui", "Also build the pure-zig-webui desktop binary (`pakmap-gui`)") orelse false;
+    const gui_dist = b.option([]const u8, "gui-dist", "Path to built GUI dist/ relative to zig/ (default: ../gui/dist)") orelse "../gui/dist";
 
     // C header translations (Zig 0.17.1 TranslateC pipeline)
     const alpm_c = b.addTranslateC(.{
@@ -57,4 +131,37 @@ pub fn build(b: *std.Build) void {
     const run_tests = b.addRunArtifact(tests);
     const test_step = b.step("test", "Run pakmap-zig unit tests");
     test_step.dependOn(&run_tests.step);
+
+    if (build_gui) {
+        const webui_dep = b.dependency("zig_webui", .{
+            .target = target,
+            .optimize = optimize,
+        });
+        const webui_mod = webui_dep.module("webui");
+        const assets_mod = generateGuiAssetsModule(b, gui_dist);
+
+        const gui_mod = b.createModule(.{
+            .root_source_file = b.path("src/gui_main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "c_alpm", .module = alpm_mod },
+                .{ .name = "c_pcre2", .module = pcre2_mod },
+                .{ .name = "webui", .module = webui_mod },
+                .{ .name = "gui_assets", .module = assets_mod },
+            },
+        });
+        const gui_exe = b.addExecutable(.{
+            .name = "pakmap-gui",
+            .root_module = gui_mod,
+        });
+        b.installArtifact(gui_exe);
+
+        const run_gui = b.addRunArtifact(gui_exe);
+        run_gui.step.dependOn(b.getInstallStep());
+        run_gui.addPassthruArgs();
+        const gui_step = b.step("run-gui", "Run pakmap-gui (pure-zig-webui)");
+        gui_step.dependOn(&run_gui.step);
+    }
 }
