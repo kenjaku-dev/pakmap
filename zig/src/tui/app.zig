@@ -16,16 +16,29 @@ const sources = @import("../sources/mod.zig");
 const news_mod = @import("../news.zig");
 const clean_mod = @import("../install/clean.zig");
 const settings_engine = @import("../settings/mod.zig");
-const style_mod = @import("style.zig");
-const buffer = @import("buffer.zig");
+const theme_mod = @import("theme.zig");
 const input_mod = @import("input.zig");
 const keys = @import("keys.zig");
 const lens = @import("lens.zig");
-const osc52 = @import("osc52.zig");
-const term_mod = @import("term.zig");
+const vx_runtime = @import("vx_runtime.zig");
 const settings_modal = @import("settings.zig");
 const ops = @import("ops.zig");
-const ui = @import("ui/mod.zig");
+const vx_ui = @import("vx_ui.zig");
+const vx_overlays = @import("vx_overlays.zig");
+
+pub const ListState = struct {
+    offset: usize = 0,
+    selected_idx: ?usize = null,
+
+    pub fn selected(self: ListState) ?usize {
+        return self.selected_idx;
+    }
+
+    pub fn select(self: *ListState, idx: ?usize) void {
+        self.selected_idx = idx;
+        if (idx == null) self.offset = 0;
+    }
+};
 
 pub const StatusKind = enum { info, success, warn, err };
 pub const Focus = keys.Focus;
@@ -368,12 +381,13 @@ pub const App = struct {
 
     input: input_mod.TextInput = .{},
     packages: std.ArrayList(model.Package) = .empty,
-    list_state: buffer.ListState = .{},
+    list_state: ListState = .{},
     focus: Focus = .search,
     mode: Mode = .search,
     popup: Popup = .none,
     popup_scroll: u16 = 0,
-    frame_area: buffer.Rect = .{},
+    frame_w: u16 = 80,
+    frame_h: u16 = 24,
 
     settings: ?settings_modal.SettingsModal = null,
     cli_config: ?[]u8 = null,
@@ -410,9 +424,7 @@ pub const App = struct {
     last_input_change_ns: i128 = 0,
 
     config: config.Config,
-    styles: style_mod.ThemeStyles,
-    styles_mono: style_mod.ThemeStyles,
-    border_type: style_mod.BorderType,
+    theme_preset: theme_mod.Preset = .tokyo_night,
 
     inbox: *SearchInbox,
     search_id: u64 = 0,
@@ -469,9 +481,7 @@ pub const App = struct {
             .no_color = std.c.getenv("NO_COLOR") != null,
             .needs_search = initial_query.len > 0,
             .last_input_change_ns = now,
-            .styles = style_mod.ThemeStyles.colored(cfg.theme),
-            .styles_mono = style_mod.ThemeStyles.monochrome(),
-            .border_type = style_mod.borderTypeFromStr(cfg.tui.border),
+            .theme_preset = theme_mod.Preset.parse(cfg.theme.preset),
             .config = cfg,
             .inbox = inbox,
             .tui_debug = std.c.getenv("PAKMAP_TUI_DEBUG") != null,
@@ -506,8 +516,7 @@ pub const App = struct {
         const cloned = try settings_modal.cloneConfig(allocator, cfg);
         app.config.deinit(allocator);
         app.config = cloned;
-        app.styles = style_mod.ThemeStyles.colored(app.config.theme);
-        app.border_type = style_mod.borderTypeFromStr(app.config.tui.border);
+        app.theme_preset = theme_mod.Preset.parse(app.config.theme.preset);
         return app;
     }
 
@@ -541,8 +550,8 @@ pub const App = struct {
         self.inbox.release();
     }
 
-    pub fn palette(self: *const App) style_mod.ThemeStyles {
-        return if (self.no_color) self.styles_mono else self.styles;
+    pub fn theme(self: *const App) theme_mod.Theme {
+        return theme_mod.Theme.fromPreset(self.theme_preset, self.no_color);
     }
 
     pub fn elapsedMsSince(self: *const App, since_ns: i128) u64 {
@@ -759,17 +768,20 @@ pub const App = struct {
     fn pageList(self: *App, delta: isize) void {
         const len = self.viewLen();
         if (len == 0) return;
-        const reg = ui.layout.regions(
-            self.frame_area,
+        const reg = vx_ui.computeRegions(
+            self.frame_w,
+            self.frame_h,
             self.config.tui.show_tabs,
             @max(self.config.tui.layout_search, 2),
             @max(self.config.tui.layout_results_min, 4),
             self.filter_draft != null,
+            self.config.tui.preview_pane,
         );
-        const density = ui.layout.resolveRowDensity(self.config.tui.row_density, self.frame_area);
-        const header_rows: u16 = if (self.config.tui.column_header and density == .wide) 1 else 0;
+        const density = vx_ui.resolveRowDensity(self.config.tui.row_density, self.frame_w, self.frame_h);
+        const inner_h = reg.list.height -| 2;
+        const header_rows: u16 = if (self.config.tui.column_header and density == .wide and inner_h > 2) 1 else 0;
         const item_h: u16 = if (density == .compact) 1 else 2;
-        const usable_rows = (reg.results.height -| 2) -| header_rows;
+        const usable_rows = inner_h -| header_rows;
         const page: isize = @max(@as(isize, @intCast(usable_rows / item_h)), 1);
         const cur: isize = @intCast(self.list_state.selected() orelse 0);
         const next: usize = @intCast(std.math.clamp(cur + delta * page, 0, @as(isize, @intCast(len - 1))));
@@ -1540,11 +1552,10 @@ pub const App = struct {
                     self.config = fresh_cfg;
                 } else |_| {}
                 if (s.theme_written > 0) {
-                    self.styles = style_mod.ThemeStyles.colored(self.config.theme);
-                    self.styles_mono = style_mod.ThemeStyles.monochrome();
-                    if (self.config.theme.no_color or self.no_color_cli) self.no_color = true;
+                    self.theme_preset = theme_mod.Preset.parse(self.config.theme.preset);
+                    self.no_color = self.config.theme.no_color or self.no_color_cli or
+                        (if (self.environ_map) |env| env.get("NO_COLOR") != null else std.c.getenv("NO_COLOR") != null);
                 }
-                self.border_type = style_mod.borderTypeFromStr(self.config.tui.border);
                 self.readonly = self.readonly or self.config.isReadonly();
                 var b: [256]u8 = undefined;
                 if (s.warnings.items.len > 0) {
@@ -1567,7 +1578,7 @@ pub const App = struct {
         }
     }
 
-    pub fn handleEvent(self: *App, ev: keys.Event, term: ?*term_mod.Terminal) void {
+    pub fn handleEvent(self: *App, ev: keys.Event, term: ?*vx_runtime.VxTerminal) void {
         switch (ev) {
             .key => |ke| {
                 // Global Ctrl+C always exits cleanly from any popup, modal, or inline filter
@@ -1624,18 +1635,20 @@ pub const App = struct {
                 self.focus = .list;
             },
             .left_down => {
-                const reg = ui.layout.regions(
-                    self.frame_area,
+                const reg = vx_ui.computeRegions(
+                    self.frame_w,
+                    self.frame_h,
                     self.config.tui.show_tabs,
                     @max(self.config.tui.layout_search, 2),
                     @max(self.config.tui.layout_results_min, 4),
                     self.filter_draft != null,
+                    self.config.tui.preview_pane,
                 );
-                const split = ui.layout.splitPreview(reg.results, self.config.tui.preview_pane);
-                const list = split.list;
+                const list = reg.list;
                 if (me.col <= list.x or me.col + 1 >= list.right()) return;
-                const density = ui.layout.resolveRowDensity(self.config.tui.row_density, self.frame_area);
-                const header_rows: u16 = if (self.config.tui.column_header and density == .wide) 1 else 0;
+                const density = vx_ui.resolveRowDensity(self.config.tui.row_density, self.frame_w, self.frame_h);
+                const inner_h = list.height -| 2;
+                const header_rows: u16 = if (self.config.tui.column_header and density == .wide and inner_h > 2) 1 else 0;
                 const first_row_y = list.y + 1 + header_rows;
                 if (me.row < first_row_y or me.row + 1 >= list.bottom()) return;
                 const item_h: usize = if (density == .compact) 1 else 2;
@@ -1659,7 +1672,7 @@ pub const App = struct {
         }
     }
 
-    pub fn execute(self: *App, action: keys.Action, ke: keys.KeyEvent, term: ?*term_mod.Terminal) void {
+    pub fn execute(self: *App, action: keys.Action, ke: keys.KeyEvent, term: ?*vx_runtime.VxTerminal) void {
         switch (action) {
             .close_popup_dismiss => {
                 self.closePopup();
@@ -1688,16 +1701,16 @@ pub const App = struct {
                         self.popup.history = @min(self.popup.history + 1, self.query_history.items.len - 1);
                     }
                 } else {
-                    const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
+                    const m = vx_overlays.popupScrollMetrics(self.allocator, self, self.frame_w, self.frame_h);
                     self.popup_scroll = @min(self.popup_scroll +| 1, m.max_scroll);
                 }
             },
             .popup_page_up => {
-                const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
+                const m = vx_overlays.popupScrollMetrics(self.allocator, self, self.frame_w, self.frame_h);
                 self.popup_scroll -|= @max(m.page_rows, 1);
             },
             .popup_page_down => {
-                const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
+                const m = vx_overlays.popupScrollMetrics(self.allocator, self, self.frame_w, self.frame_h);
                 self.popup_scroll = @min(self.popup_scroll +| @max(m.page_rows, 1), m.max_scroll);
             },
             .popup_scroll_top => {
@@ -1711,7 +1724,7 @@ pub const App = struct {
                 if (self.popup == .history) {
                     self.popup.history = self.query_history.items.len -| 1;
                 } else {
-                    const m = ui.overlays.popupScrollMetrics(self.allocator, self, self.frame_area);
+                    const m = vx_overlays.popupScrollMetrics(self.allocator, self, self.frame_w, self.frame_h);
                     self.popup_scroll = m.max_scroll;
                 }
             },
@@ -2011,14 +2024,20 @@ pub const App = struct {
                     self.resyncKeepingRow(keep);
                 }
             },
+            .cycle_theme => {
+                self.theme_preset = self.theme_preset.next();
+                var b: [128]u8 = undefined;
+                if (self.no_color) {
+                    self.setStatus(.info, std.fmt.bufPrint(&b, "Theme: {s} (monochrome — NO_COLOR active)", .{self.theme_preset.label()}) catch "Theme changed");
+                } else {
+                    self.setStatus(.success, std.fmt.bufPrint(&b, "Theme: {s}", .{self.theme_preset.label()}) catch "Theme changed");
+                }
+            },
             .yank_name => {
                 if (self.selectedPackageName()) |name| {
-                    if (osc52.osc52CopySeq(self.allocator, name)) |seq| {
-                        defer self.allocator.free(seq);
-                        osc52.writeOsc52(seq);
-                    } else |_| {}
+                    if (term) |t| t.copyToClipboard(name);
                     var b: [160]u8 = undefined;
-                    self.setStatus(.info, std.fmt.bufPrint(&b, "copied: {s}", .{name}) catch "copied");
+                    self.setStatus(.success, std.fmt.bufPrint(&b, "Copied: {s}", .{name}) catch "Copied");
                 }
             },
             .type_forced => {
@@ -2054,8 +2073,11 @@ pub const App = struct {
         }
     }
 
-    pub fn run(self: *App, term: *term_mod.Terminal) !void {
-        term_mod.installSignalHandlers();
+    pub fn run(self: *App, term: *vx_runtime.VxTerminal) !void {
+        vx_runtime.installSignalHandlers();
+
+        var frame_arena = std.heap.ArenaAllocator.init(self.allocator);
+        defer frame_arena.deinit();
 
         if (self.needs_search) {
             self.triggerSearch();
@@ -2063,7 +2085,7 @@ pub const App = struct {
         }
 
         while (!self.should_quit) {
-            if (term_mod.signalQuitRequested() or term_mod.stdioDead()) {
+            if (vx_runtime.signalQuitRequested() or vx_runtime.stdioDead()) {
                 self.should_quit = true;
                 break;
             }
@@ -2074,9 +2096,10 @@ pub const App = struct {
                 const throttle_ms: u64 = if (self.legs != null) 150 else 500;
                 const throttled = !self.dirty and self.elapsedMsSince(self.last_draw_ns) < throttle_ms;
                 if (!throttled) {
-                    const frame_buf = try term.beginFrame();
-                    try ui.draw(self.allocator, frame_buf, self);
-                    try term.present();
+                    _ = frame_arena.reset(.retain_capacity);
+                    const win = term.window();
+                    try vx_ui.draw(frame_arena.allocator(), win, self);
+                    try term.render();
                     self.last_draw_ns = Io.Clock.awake.now(self.io).nanoseconds;
                     self.dirty = false;
                 }
@@ -2228,7 +2251,7 @@ test "Phase 4: mouse hit-testing in comfortable density with offset, UTF-8 palet
     const io = std.testing.io;
 
     // Arabic tashkeel combining diacritics have display width 0 (3 base letters: ب ح ث)
-    try std.testing.expectEqual(@as(usize, 3), buffer.displayWidth("بَحْثٌ"));
+    try std.testing.expectEqual(@as(usize, 3), vx_runtime.displayWidth("بَحْثٌ"));
 
     var app = try App.init(gpa, io, "test");
     defer app.deinit();
@@ -2243,16 +2266,17 @@ test "Phase 4: mouse hit-testing in comfortable density with offset, UTF-8 palet
     app.config.tui.mouse = true;
 
     // Render at 80x24 (comfortable = 2 rows/item) so list_state.offset updates from 0
-    var buf = try buffer.Buffer.init(gpa, 80, 24);
-    defer buf.deinit(gpa);
-    try ui.draw(gpa, &buf, &app);
+    var hs = try vx_runtime.HeadlessScreen.init(gpa, 80, 24);
+    defer hs.deinit(gpa);
+    hs.resetFrame();
+    try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
     try std.testing.expect(app.list_state.offset > 0);
 
     // Clicking row 2 inside results list selects offset + 1 (2 rows per item)
-    const reg = ui.layout.regions(buf.area, app.config.tui.show_tabs, 3, 4, false);
-    const click_y = reg.results.y + 1 + 2; // 2nd visible item (rows 2..3)
+    const reg = vx_ui.computeRegions(80, 24, app.config.tui.show_tabs, 3, 4, false, app.config.tui.preview_pane);
+    const click_y = reg.list.y + 1 + 2; // 2nd visible item (rows 2..3)
     const expected = app.list_state.offset + 1;
-    app.handleEvent(.{ .mouse = .{ .kind = .left_down, .col = reg.results.x + 5, .row = click_y } }, null);
+    app.handleEvent(.{ .mouse = .{ .kind = .left_down, .col = reg.list.x + 5, .row = click_y } }, null);
     try std.testing.expectEqual(expected, app.list_state.selected().?);
 
     // UTF-8 palette backspace removes entire Arabic codepoint cleanly

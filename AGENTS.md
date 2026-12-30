@@ -2,7 +2,7 @@
 
 ## What lives where
 
-- `zig/` — **Zig `0.17.1` native CLI + TUI + `--rpc` engine** (v2.0.0 shipped `pakmap` binary, zero external dependencies, links `libalpm` + `libpcre2-8`): `zig/src/{model,alpm,search,safety,process,config,install,sources,appimage,settings,tui,rpc,cli,output,main}.zig` + parity suites in `zig/tests/parity/`. Verify with `cd zig && zig fmt --check . && PAKMAP_SKIP_LIVE=1 zig build test --summary all && zig build -Doptimize=ReleaseSmall`.
+- `zig/` — **Zig `0.17.1` native CLI + `libvaxis` (`v0.6.0`) TUI + `--rpc` engine** (v2.2.0 shipped `pakmap` binary, links `libalpm` + `libpcre2-8`): `zig/src/{model,alpm,search,safety,process,config,install,sources,appimage,settings,tui,rpc,cli,output,main}.zig` + parity suites in `zig/tests/parity/`. Verify with `cd zig && zig fmt --check . && PAKMAP_SKIP_LIVE=1 zig build test --summary all && zig build -Doptimize=ReleaseSmall -Dcpu=baseline`.
 - `src/` + `tests/` — crate **`pakmap`**: Rust core library consumed by `pakmap-gui` (`default-features = false`) + reference golden snapshots (`tests/snapshots/tui/*.txt`) and Rust regression suites. Links `libalpm` — **Arch-only builds** (needs pacman 5.1+ / libalpm 16; assume the dev box is Arch).
 - `gui/src-tauri/` — crate **`pakmap-gui`**: Tauri 2 backend, consumes `pakmap` with `default-features = false` (`use pakmap::...`). Commands are crate-private `fn`s — this is deliberate: local rustc 1.99 + the Tauri macro collide on `pub async fn` commands (E0255). Register every command in the `generate_handler![...]` list.
 - `gui/` — frontend: React + Vite + Tailwind, own pnpm install; `gui/e2e/` = Playwright (55+ tests across 7 spec files, mock-gateway).

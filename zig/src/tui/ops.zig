@@ -13,8 +13,8 @@ const sources = @import("../sources/mod.zig");
 const updates = @import("../updates.zig");
 const app_mod = @import("app.zig");
 const App = app_mod.App;
-const term_mod = @import("term.zig");
-const chrome = @import("ui/chrome.zig");
+const vx_runtime = @import("vx_runtime.zig");
+const vx_ui = @import("vx_ui.zig");
 
 fn refuseReadonly(app: *App, action: []const u8) void {
     const msg = std.fmt.allocPrint(app.allocator, "Readonly mode — {s} disabled", .{action}) catch return;
@@ -49,7 +49,7 @@ fn resetQueriesAndRefresh(app: *App, invalidate_fp_list: bool) void {
     }
 }
 
-pub fn executeConfirm(app: *App, term: *term_mod.Terminal) void {
+pub fn executeConfirm(app: *App, term: *vx_runtime.VxTerminal) void {
     switch (app.popup) {
         .confirm => |pkg| {
             var owned = pkg.clone(app.allocator) catch return;
@@ -107,7 +107,7 @@ fn friendlyError(err: anyerror) []const u8 {
     };
 }
 
-fn resumeTerminalOrQuit(app: *App, term: *term_mod.Terminal) bool {
+fn resumeTerminalOrQuit(app: *App, term: *vx_runtime.VxTerminal) bool {
     term.resumeFromShell() catch |e| {
         app.should_quit = true;
         app.setStatus(.err, friendlyError(e));
@@ -161,7 +161,7 @@ pub fn splitEditorArgs(allocator: std.mem.Allocator, cmd: []const u8, path: []co
     return out;
 }
 
-fn doInstall(app: *App, pkg: model.Package, term: *term_mod.Terminal) void {
+fn doInstall(app: *App, pkg: model.Package, term: *vx_runtime.VxTerminal) void {
     if (app.readonly) {
         refuseReadonly(app, "install");
         return;
@@ -199,18 +199,18 @@ fn doInstall(app: *App, pkg: model.Package, term: *term_mod.Terminal) void {
             sources.invalidateFlatpakMemo(app.io);
             sources.invalidateFlatpakListMemo(app.io);
         }
-        const txt = std.fmt.allocPrint(app.allocator, "{s} Installed {s} in {s}", .{ chrome.glyph(app, .success), pkg.name, dur }) catch return;
+        const txt = std.fmt.allocPrint(app.allocator, "{s} Installed {s} in {s}", .{ vx_ui.glyph(app, .success), pkg.name, dur }) catch return;
         defer app.allocator.free(txt);
         recordOutcome(app, .success, "install", pkg.name, txt, dur);
     } else |err| {
-        const txt = std.fmt.allocPrint(app.allocator, "{s} Failed {s}: {s}", .{ chrome.glyph(app, .err), pkg.name, friendlyError(err) }) catch return;
+        const txt = std.fmt.allocPrint(app.allocator, "{s} Failed {s}: {s}", .{ vx_ui.glyph(app, .err), pkg.name, friendlyError(err) }) catch return;
         defer app.allocator.free(txt);
         recordOutcome(app, .err, "install", pkg.name, txt, dur);
     }
     resetQueriesAndRefresh(app, is_fp);
 }
 
-fn doRemove(app: *App, pkg: model.Package, term: *term_mod.Terminal) void {
+fn doRemove(app: *App, pkg: model.Package, term: *vx_runtime.VxTerminal) void {
     if (app.readonly) {
         refuseReadonly(app, "remove");
         return;
@@ -238,18 +238,18 @@ fn doRemove(app: *App, pkg: model.Package, term: *term_mod.Terminal) void {
             sources.invalidateFlatpakMemo(app.io);
             sources.invalidateFlatpakListMemo(app.io);
         }
-        const txt = std.fmt.allocPrint(app.allocator, "{s} Removed {s} ({s}) in {s}", .{ chrome.glyph(app, .success), pkg.name, marker, dur }) catch return;
+        const txt = std.fmt.allocPrint(app.allocator, "{s} Removed {s} ({s}) in {s}", .{ vx_ui.glyph(app, .success), pkg.name, marker, dur }) catch return;
         defer app.allocator.free(txt);
         recordOutcome(app, .success, "remove", pkg.name, txt, dur);
     } else |err| {
-        const txt = std.fmt.allocPrint(app.allocator, "{s} Failed {s}: {s}", .{ chrome.glyph(app, .err), pkg.name, friendlyError(err) }) catch return;
+        const txt = std.fmt.allocPrint(app.allocator, "{s} Failed {s}: {s}", .{ vx_ui.glyph(app, .err), pkg.name, friendlyError(err) }) catch return;
         defer app.allocator.free(txt);
         recordOutcome(app, .err, "remove", pkg.name, txt, dur);
     }
     resetQueriesAndRefresh(app, is_fp);
 }
 
-fn doRefresh(app: *App, term: *term_mod.Terminal) void {
+fn doRefresh(app: *App, term: *vx_runtime.VxTerminal) void {
     if (app.readonly) {
         refuseReadonly(app, "refresh");
         return;
@@ -264,18 +264,18 @@ fn doRefresh(app: *App, term: *term_mod.Terminal) void {
     const dur = formatDuration(&dur_buf, app.elapsedMsSince(started));
 
     if (op_res) |_| {
-        const txt = std.fmt.allocPrint(app.allocator, "{s} Sync databases refreshed in {s}", .{ chrome.glyph(app, .success), dur }) catch return;
+        const txt = std.fmt.allocPrint(app.allocator, "{s} Sync databases refreshed in {s}", .{ vx_ui.glyph(app, .success), dur }) catch return;
         defer app.allocator.free(txt);
         recordOutcome(app, .success, "refresh", "sync databases", txt, dur);
     } else |err| {
-        const txt = std.fmt.allocPrint(app.allocator, "{s} Refresh failed: {s}", .{ chrome.glyph(app, .err), friendlyError(err) }) catch return;
+        const txt = std.fmt.allocPrint(app.allocator, "{s} Refresh failed: {s}", .{ vx_ui.glyph(app, .err), friendlyError(err) }) catch return;
         defer app.allocator.free(txt);
         recordOutcome(app, .err, "refresh", "sync databases", txt, dur);
     }
     resetQueriesAndRefresh(app, false);
 }
 
-fn doUpgrade(app: *App, term: *term_mod.Terminal) void {
+fn doUpgrade(app: *App, term: *vx_runtime.VxTerminal) void {
     if (app.readonly) {
         refuseReadonly(app, "upgrade");
         return;
@@ -302,24 +302,24 @@ fn doUpgrade(app: *App, term: *term_mod.Terminal) void {
             const txt = std.fmt.allocPrint(
                 app.allocator,
                 "{s} System upgraded in {s} (flatpak warning: {s})",
-                .{ chrome.glyph(app, .warn), dur, friendlyError(fe) },
+                .{ vx_ui.glyph(app, .warn), dur, friendlyError(fe) },
             ) catch return;
             defer app.allocator.free(txt);
             recordOutcome(app, .warn, "upgrade-all", "system", txt, dur);
         } else {
-            const txt = std.fmt.allocPrint(app.allocator, "{s} System upgraded in {s}", .{ chrome.glyph(app, .success), dur }) catch return;
+            const txt = std.fmt.allocPrint(app.allocator, "{s} System upgraded in {s}", .{ vx_ui.glyph(app, .success), dur }) catch return;
             defer app.allocator.free(txt);
             recordOutcome(app, .success, "upgrade-all", "system", txt, dur);
         }
     } else |err| {
-        const txt = std.fmt.allocPrint(app.allocator, "{s} Upgrade failed: {s}", .{ chrome.glyph(app, .err), friendlyError(err) }) catch return;
+        const txt = std.fmt.allocPrint(app.allocator, "{s} Upgrade failed: {s}", .{ vx_ui.glyph(app, .err), friendlyError(err) }) catch return;
         defer app.allocator.free(txt);
         recordOutcome(app, .err, "upgrade-all", "system", txt, dur);
     }
     resetQueriesAndRefresh(app, true);
 }
 
-fn doClean(app: *App, files: usize, bytes: u64, flatpak: bool, clones: install.clean.ClonePlan, term: *term_mod.Terminal) void {
+fn doClean(app: *App, files: usize, bytes: u64, flatpak: bool, clones: install.clean.ClonePlan, term: *vx_runtime.VxTerminal) void {
     if (app.readonly) {
         refuseReadonly(app, "clean");
         return;
@@ -363,7 +363,7 @@ fn doClean(app: *App, files: usize, bytes: u64, flatpak: bool, clones: install.c
         defer app.allocator.free(size);
         var msg: std.ArrayList(u8) = .empty;
         defer msg.deinit(app.allocator);
-        msg.appendSlice(app.allocator, chrome.glyph(app, .success)) catch return;
+        msg.appendSlice(app.allocator, vx_ui.glyph(app, .success)) catch return;
         const base = std.fmt.allocPrint(app.allocator, " Cleaned {d} files ({s})", .{ files, size }) catch return;
         defer app.allocator.free(base);
         msg.appendSlice(app.allocator, base) catch return;
@@ -380,14 +380,14 @@ fn doClean(app: *App, files: usize, bytes: u64, flatpak: bool, clones: install.c
         msg.appendSlice(app.allocator, tail_s) catch return;
         recordOutcome(app, .success, "clean", target, msg.items, dur);
     } else |err| {
-        const txt = std.fmt.allocPrint(app.allocator, "{s} Clean failed: {s}", .{ chrome.glyph(app, .err), friendlyError(err) }) catch return;
+        const txt = std.fmt.allocPrint(app.allocator, "{s} Clean failed: {s}", .{ vx_ui.glyph(app, .err), friendlyError(err) }) catch return;
         defer app.allocator.free(txt);
         recordOutcome(app, .err, "clean", target, txt, dur);
     }
     resetQueriesAndRefresh(app, false);
 }
 
-pub fn editSettingsFile(app: *App, term: *term_mod.Terminal) void {
+pub fn editSettingsFile(app: *App, term: *vx_runtime.VxTerminal) void {
     const modal = if (app.settings) |*m| m else return;
     const path = modal.user_path orelse {
         app.setStatus(.err, "No user config path to edit");

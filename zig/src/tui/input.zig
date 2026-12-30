@@ -1,7 +1,7 @@
 //! UTF-8 single-line text input widget (replaces `tui-input` with zero deps).
 //! Tracks character-boundary cursor position and display-column visual cursor.
 const std = @import("std");
-const buffer = @import("buffer.zig");
+const vx_runtime = @import("vx_runtime.zig");
 const keys = @import("keys.zig");
 
 pub const TextInput = struct {
@@ -29,7 +29,7 @@ pub const TextInput = struct {
 
     pub fn visualCursor(self: *const TextInput) usize {
         const end = @min(self.cursor_byte, self.buf.items.len);
-        return buffer.displayWidth(self.buf.items[0..end]);
+        return vx_runtime.displayWidth(self.buf.items[0..end]);
     }
 
     pub fn clear(self: *TextInput) void {

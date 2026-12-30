@@ -1,17 +1,15 @@
-//! Phase 5 (`break` skill) adversarial stress test suite for the native Zig TUI:
-//! - Viewport & resize matrix (0x0 .. 200x60) across every popup, modal, density, header, preview, filter
-//! - Pathological/truncated/corrupted CSI/UTF-8 input streams
-//! - NO_COLOR / TERM=linux / LC_ALL=C ASCII fidelity & success border check
-//! - Rapid triggerSearch -> cancel -> deinit concurrency lifecycle under std.testing.allocator
+//! Adversarial stress, layout, theme, OSC 8, and concurrency verification suite
+//! for the libvaxis-powered pakmap TUI.
 const std = @import("std");
+const vaxis = @import("vaxis");
 const model = @import("../model.zig");
 const config = @import("../config.zig");
-const buffer = @import("buffer.zig");
-const term_mod = @import("term.zig");
+const vx_runtime = @import("vx_runtime.zig");
+const theme_mod = @import("theme.zig");
+const vx_ui = @import("vx_ui.zig");
 const settings_modal = @import("settings.zig");
 const app_mod = @import("app.zig");
 const App = app_mod.App;
-const ui = @import("ui/mod.zig");
 
 fn makeHostilePackages(allocator: std.mem.Allocator) !std.ArrayList(model.Package) {
     var out: std.ArrayList(model.Package) = .empty;
@@ -21,7 +19,7 @@ fn makeHostilePackages(allocator: std.mem.Allocator) !std.ArrayList(model.Packag
         allocator,
         "extremely-long-unbreakable-package-name-for-layout-stress-testing-0123456789",
         "999.999.999-1",
-        "chaotic-aur",
+        "cachyos-extra-v3",
     );
     errdefer p1.deinit(allocator);
     p1.description = try allocator.dupe(u8, "حزمة عربية مُشكَّلة بَحْثٌ مع وصف طويل جداً وCJK 日本語パッケージテスト");
@@ -46,7 +44,7 @@ fn makeHostilePackages(allocator: std.mem.Allocator) !std.ArrayList(model.Packag
     return out;
 }
 
-test "Phase 5 (break): viewport resize matrix across densities, headers, preview, modals, and popups" {
+test "vaxis stress: viewport resize matrix (0x0..200x60) across densities, themes, inspector, modals, and popups" {
     const gpa = std.testing.allocator;
     const io = std.testing.io;
 
@@ -58,35 +56,37 @@ test "Phase 5 (break): viewport resize matrix across densities, headers, preview
         .{ .w = 40, .h = 10 },
         .{ .w = 60, .h = 14 },
         .{ .w = 80, .h = 24 },
-        .{ .w = 119, .h = 30 },
-        .{ .w = 120, .h = 30 },
+        .{ .w = 110, .h = 28 },
+        .{ .w = 140, .h = 30 },
         .{ .w = 200, .h = 60 },
     };
     const densities = [_][]const u8{ "auto", "compact", "comfortable", "wide" };
+    const presets = [_]theme_mod.Preset{ .tokyo_night, .catppuccin_mocha, .nord, .gruvbox_dark, .high_contrast };
 
     var app = try App.init(gpa, io, "very-long-search-query-بَحْثٌ-日本語-0123456789abcdef");
     defer app.deinit();
     app.packages = try makeHostilePackages(gpa);
-    app.list_state.select(10);
+    app.list_state.select(0);
     app.recordQuery("firefox");
     app.recordQuery("بَحْثٌ");
     app.logOp("install", "firefox", "+ Installed firefox in 0.2s", "0.2s");
 
-    for (sizes) |sz| {
-        var buf = try buffer.Buffer.init(gpa, sz.w, sz.h);
-        defer buf.deinit(gpa);
+    for (sizes, 0..) |sz, si| {
+        var hs = try vx_runtime.HeadlessScreen.init(gpa, sz.w, sz.h);
+        defer hs.deinit(gpa);
+        app.theme_preset = presets[si % presets.len];
 
         for (densities) |dens| {
             gpa.free(app.config.tui.row_density);
             app.config.tui.row_density = try gpa.dupe(u8, dens);
-            app.config.tui.preview_pane = (sz.w >= 120);
+            app.config.tui.preview_pane = (sz.w >= vx_ui.PREVIEW_MIN_W);
             app.config.tui.column_header = std.mem.eql(u8, dens, "wide");
 
             // Frame without popup
-            buf.reset();
-            try ui.draw(gpa, &buf, &app);
-            if (buf.cursor) |cur| {
-                try std.testing.expect(cur.x < sz.w and cur.y < sz.h);
+            hs.resetFrame();
+            try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
+            if (hs.screen.cursor_vis) {
+                try std.testing.expect(hs.screen.cursor.col < sz.w and hs.screen.cursor.row < sz.h);
             }
 
             // Command palette with long query & scrolled selection
@@ -94,18 +94,18 @@ test "Phase 5 (break): viewport resize matrix across densities, headers, preview
             app.popup = .{ .command_palette = .{} };
             try app.popup.command_palette.query.appendSlice(gpa, "a");
             app.popup.command_palette.selected = 20;
-            buf.reset();
-            try ui.draw(gpa, &buf, &app);
-            if (buf.cursor) |cur| {
-                try std.testing.expect(cur.x < sz.w and cur.y < sz.h);
+            hs.resetFrame();
+            try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
+            if (hs.screen.cursor_vis) {
+                try std.testing.expect(hs.screen.cursor.col < sz.w and hs.screen.cursor.row < sz.h);
             }
 
             // Confirm upgrade while news_checking
             app.popup.deinit(gpa);
             app.popup = .confirm_upgrade;
             app.news_checking = true;
-            buf.reset();
-            try ui.draw(gpa, &buf, &app);
+            hs.resetFrame();
+            try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
 
             // Confirm clean with real clean_keep
             app.popup.deinit(gpa);
@@ -115,35 +115,34 @@ test "Phase 5 (break): viewport resize matrix across densities, headers, preview
                 .flatpak = true,
                 .clones = .{ .dirs = 3, .bytes = 1024 * 512, .days = 30 },
             } };
-            buf.reset();
-            try ui.draw(gpa, &buf, &app);
+            hs.resetFrame();
+            try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
 
-            // History popup with non-zero selection
+            // History, OpLog, Help, Info popups
             app.popup.deinit(gpa);
             app.popup = .{ .history = 1 };
-            buf.reset();
-            try ui.draw(gpa, &buf, &app);
+            hs.resetFrame();
+            try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
 
-            // Op log + Help + Info popups
             app.popup.deinit(gpa);
             app.popup = .op_log;
-            buf.reset();
-            try ui.draw(gpa, &buf, &app);
+            hs.resetFrame();
+            try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
 
             app.popup.deinit(gpa);
             app.popup = .help;
-            buf.reset();
-            try ui.draw(gpa, &buf, &app);
+            hs.resetFrame();
+            try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
 
             app.popup.deinit(gpa);
             app.popup = .{ .info = try app.packages.items[0].clone(gpa) };
-            buf.reset();
-            try ui.draw(gpa, &buf, &app);
+            hs.resetFrame();
+            try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
 
             app.popup.deinit(gpa);
         }
 
-        // Settings modal editing a very long value
+        // Settings Studio modal editing a very long value
         var def_cfg = try config.Config.initDefault(gpa);
         defer def_cfg.deinit(gpa);
         if (app.settings) |*old| old.deinit(gpa);
@@ -152,43 +151,57 @@ test "Phase 5 (break): viewport resize matrix across densities, headers, preview
         if (app.settings.?.editor) |*ed| {
             try ed.buf.setValue(gpa, "very-long-config-value-that-overflows-narrow-terminal-widths-1234567890");
         }
-        buf.reset();
-        try ui.draw(gpa, &buf, &app);
-        if (buf.cursor) |cur| {
-            try std.testing.expect(cur.x < sz.w and cur.y < sz.h);
+        hs.resetFrame();
+        try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
+        if (hs.screen.cursor_vis) {
+            try std.testing.expect(hs.screen.cursor.col < sz.w and hs.screen.cursor.row < sz.h);
         }
         app.settings.?.deinit(gpa);
         app.settings = null;
     }
 }
 
-test "Phase 5 (break): adversarial input streams never loop or panic" {
-    const hostile_inputs = [_][]const u8{
-        "\x1b[",
-        "\x1b[99999999999999999999999999999999999999999A",
-        "\x1b[<bad;mouse;seqM",
-        "\xff\xfe\xc0\x80",
-        "\x1bO",
-        "\x1b\xff",
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\x1b[A\x1b[B\x1b[1;5C\x1b[1;5D\x1b[<64;1;1M\x1b[<65;1;1M",
-    };
+test "vaxis visual: Inspector OSC 8 URL hyperlinks, clean repo pills, and Ctrl+T live theme cycle" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
 
-    for (hostile_inputs) |stream| {
-        var pos: usize = 0;
-        var steps: usize = 0;
-        while (pos < stream.len) {
-            const res = term_mod.decodeNext(stream[pos..], true);
-            try std.testing.expect(!res.incomplete);
-            try std.testing.expect(res.consumed >= 1);
-            pos += res.consumed;
-            steps += 1;
-            try std.testing.expect(steps <= stream.len);
+    var app = try App.init(gpa, io, "test");
+    defer app.deinit();
+    app.packages = try makeHostilePackages(gpa);
+    app.list_state.select(0);
+    app.focus = .list;
+    app.config.tui.preview_pane = true;
+
+    var hs = try vx_runtime.HeadlessScreen.init(gpa, 140, 28);
+    defer hs.deinit(gpa);
+    hs.resetFrame();
+    try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
+
+    const dump = try hs.dumpText(gpa);
+    defer gpa.free(dump);
+    // cachyos-extra-v3 must render as clean CACHY-E pill, never truncated "...ra-v3"
+    try std.testing.expect(std.mem.indexOf(u8, dump, "CACHY-E") != null);
+    try std.testing.expect(std.mem.indexOf(u8, dump, "Version") != null);
+    try std.testing.expect(std.mem.indexOf(u8, dump, "Tokyo Night") != null);
+
+    // Verify OSC 8 hyperlink attached to Inspector URL cells
+    var found_osc8 = false;
+    for (hs.screen.buf) |cell| {
+        if (std.mem.startsWith(u8, cell.link.uri, "https://example.invalid/")) {
+            found_osc8 = true;
+            break;
         }
-        try std.testing.expectEqual(stream.len, pos);
     }
+    try std.testing.expect(found_osc8);
+
+    // Ctrl+T cycles live theme preset
+    const before = app.theme_preset;
+    app.handleEvent(.{ .key = .{ .code = .{ .char = 't' }, .modifiers = .{ .ctrl = true } } }, null);
+    try std.testing.expect(app.theme_preset != before);
+    try std.testing.expect(std.mem.indexOf(u8, app.status.items, "Theme: ") != null);
 }
 
-test "Phase 5 (break): NO_COLOR + TERM=linux ASCII fidelity and '+' success border" {
+test "vaxis fidelity: NO_COLOR + TERM=linux ASCII mode and '+' success border" {
     const gpa = std.testing.allocator;
     const io = std.testing.io;
 
@@ -201,19 +214,18 @@ test "Phase 5 (break): NO_COLOR + TERM=linux ASCII fidelity and '+' success bord
     defer app.deinit();
     app.environ_map = &env;
     app.no_color = false;
-    try std.testing.expect(ui.chrome.useAscii(&app));
+    try std.testing.expect(vx_ui.useAscii(&app));
 
-    // Verify '+' success message gets the success (installed) border, not error (out_of_date) border
-    var buf = try buffer.Buffer.init(gpa, 80, 24);
-    defer buf.deinit(gpa);
+    var hs = try vx_runtime.HeadlessScreen.init(gpa, 80, 24);
+    defer hs.deinit(gpa);
     app.popup = .{ .message = try gpa.dupe(u8, "+ Installed firefox in 0.4s") };
-    try ui.draw(gpa, &buf, &app);
+    hs.resetFrame();
+    try vx_ui.draw(hs.frameAllocator(), hs.window(), &app);
 
-    // Confirm at least one border cell uses installed style (not out_of_date/red)
-    const pal = app.palette();
+    const th = app.theme();
     var found_ok_border = false;
-    for (buf.cells) |cell| {
-        if (std.mem.eql(u8, cell.symbol(), "╭") and cell.fg.eql(pal.installed.fg.?)) {
+    for (hs.screen.buf) |cell| {
+        if (std.mem.eql(u8, cell.char.grapheme, "╭") and vaxis.Color.eql(cell.style.fg, th.ok)) {
             found_ok_border = true;
             break;
         }
@@ -221,7 +233,7 @@ test "Phase 5 (break): NO_COLOR + TERM=linux ASCII fidelity and '+' success bord
     try std.testing.expect(found_ok_border);
 }
 
-test "Phase 5 (break): rapid triggerSearch cancel/deinit lifecycle leaks 0 bytes" {
+test "vaxis lifecycle: rapid triggerSearch cancel/deinit leaks 0 bytes" {
     const gpa = std.testing.allocator;
     const io = std.testing.io;
 
@@ -231,7 +243,7 @@ test "Phase 5 (break): rapid triggerSearch cancel/deinit lifecycle leaks 0 bytes
 
     var app = try App.init(gpa, io, "");
     app.environ_map = &env;
-    app.source = .aur; // skip_live=1 makes AUR leg instant with zero disk/network dependency
+    app.source = .aur;
 
     var i: usize = 0;
     while (i < 10) : (i += 1) {
@@ -246,7 +258,7 @@ test "Phase 5 (break): rapid triggerSearch cancel/deinit lifecycle leaks 0 bytes
     app.deinit();
 }
 
-test "UI repair: global Ctrl+C quits from filter/settings/popup, deduplicated categories, 60x14 search box, live streaming" {
+test "vaxis regression: global Ctrl+C, deduplicated categories, 60x14 search box, live streaming" {
     const gpa = std.testing.allocator;
     const io = std.testing.io;
 
@@ -281,7 +293,7 @@ test "UI repair: global Ctrl+C quits from filter/settings/popup, deduplicated ca
     }
 
     // 3. 60x14 with filter open preserves bordered Search box height == 3
-    const reg = ui.layout.regions(.{ .width = 60, .height = 14 }, true, 3, 8, true);
+    const reg = vx_ui.computeRegions(60, 14, true, 3, 8, true, false);
     try std.testing.expectEqual(@as(u16, 3), reg.search.height);
 
     // 4. highlight_symbol preserves trailing space across cloneConfig round-trip

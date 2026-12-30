@@ -21,6 +21,12 @@ pub fn build(b: *std.Build) void {
     const pcre2_mod = pcre2_c.createModule();
     pcre2_mod.linkSystemLibrary("pcre2-8", .{});
 
+    const vaxis_dep = b.dependency("vaxis", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    const vaxis_mod = vaxis_dep.module("vaxis");
+
     const root_mod = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
@@ -29,6 +35,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "c_alpm", .module = alpm_mod },
             .{ .name = "c_pcre2", .module = pcre2_mod },
+            .{ .name = "vaxis", .module = vaxis_mod },
         },
     });
 

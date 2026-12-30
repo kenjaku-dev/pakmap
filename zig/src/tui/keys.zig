@@ -3,7 +3,7 @@
 //! generated `?` help popup lines, and command palette projection.
 //! Mirrors `src/tui/keys.rs` 1:1.
 const std = @import("std");
-const buffer = @import("buffer.zig");
+const vx_runtime = @import("vx_runtime.zig");
 
 pub const Focus = enum {
     search,
@@ -288,6 +288,7 @@ pub const Action = enum {
     filter_commit,
     filter_type,
     cycle_sort,
+    cycle_theme,
     yank_name,
     list_top,
     list_bottom,
@@ -374,6 +375,7 @@ pub const bindings = [_]Binding{
     .{ .layer = .frame, .keys = &.{pc('L')}, .guard = .list, .action = .open_op_log },
     .{ .layer = .frame, .keys = &.{pc('H')}, .guard = .list, .action = .open_history },
     .{ .layer = .frame, .keys = &.{pctrl('p')}, .guard = .any, .action = .palette_open },
+    .{ .layer = .frame, .keys = &.{pctrl('t')}, .guard = .any, .action = .cycle_theme },
     .{ .layer = .frame, .keys = &.{ pc('r'), pc('R') }, .guard = .list, .action = .confirm_refresh },
     .{ .layer = .frame, .keys = &.{pk(.{ .f = 5 })}, .guard = .any, .action = .confirm_refresh },
     .{ .layer = .frame, .keys = &.{ pctrl('r'), pctrl('R') }, .guard = .any, .action = .confirm_refresh },
@@ -535,7 +537,7 @@ pub fn footerLegendForWidth(allocator: std.mem.Allocator, mode: Mode, focus: Foc
     for (slots, 0..) |s, i| toks_buf[i] = s.token;
 
     const full = try buildLegendLine(allocator, toks_buf[0..n_slots]);
-    if (buffer.displayWidth(full) <= width) return full;
+    if (vx_runtime.displayWidth(full) <= width) return full;
     allocator.free(full);
 
     var kept_buf: [32]usize = undefined;
@@ -546,7 +548,7 @@ pub fn footerLegendForWidth(allocator: std.mem.Allocator, mode: Mode, focus: Foc
         for (0..n_kept) |i| toks_buf[i] = slots[kept_buf[i]].token;
         toks_buf[n_kept] = "?:more";
         const cand = try buildLegendLine(allocator, toks_buf[0 .. n_kept + 1]);
-        if (buffer.displayWidth(cand) <= width or n_kept == 0) return cand;
+        if (vx_runtime.displayWidth(cand) <= width or n_kept == 0) return cand;
         allocator.free(cand);
 
         // Evict highest (priority, slot_index)
@@ -604,6 +606,7 @@ pub const help_sections = [_][]const []const u8{
     &.{"Popups    : j/k or PageUp/PageDown scroll long popups, g/G top/bottom"},
     &.{
         "Feedback  : L operation log, H query history, Ctrl+P command palette",
+        "            Ctrl+T cycles color theme live (Tokyo Night, Catppuccin, Nord, Gruvbox, HC)",
         "Palette   : type to filter, Backspace edits, j/k select, Enter run,",
         "            Esc closes (every command is an existing key binding)",
     },
@@ -673,6 +676,7 @@ fn actionLabel(a: Action) []const u8 {
         .toggle_filter => "Filter results",
         .filter_cancel => "Clear filter",
         .cycle_sort => "Cycle sort",
+        .cycle_theme => "Cycle color theme",
         .yank_name => "Copy package name",
         .open_op_log => "Operation log",
         .open_history => "Query history",
