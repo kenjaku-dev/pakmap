@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>pakmap — مسطرة الإصدارات (v0.7.0 ← v0.13.1)</title>
+<title>pakmap — مسطرة الإصدارات والأداء (v0.7.0 ← v2.3.0)</title>
 <script>
 (function(){
   try {
@@ -17,39 +17,42 @@
 </script>
 <style>
   /* ==========================================================================
-     pakmap v0.13.1 Design System — Arabic RTL Benchmark & Release Ledger
-     Dark = brand default; Light = independently designed WCAG 2.1 AA palette
+     pakmap v2.3.0 Design System — Tokyo Night Flagship RTL Benchmark Ledger
+     Dark = flagship layered surface palette; Light = calibrated WCAG 2.1 AA
      ========================================================================== */
   :root, :root[data-theme="dark"] {
-    --bg: #080d17;
-    --bg-elev: #0c1322;
-    --card: #0f1728;
-    --card-muted: #162033;
-    --card-hover: #1b2840;
-    --fg: #f1f5f9;
-    --muted: #94a3b8;
+    --bg: #070b14;
+    --bg-elev: #0d1323;
+    --card: #11182b;
+    --card-muted: #182238;
+    --card-hover: #1f2c47;
+    --fg: #eef2ff;
+    --muted: #98a8c7;
     --subtle: #64748b;
-    --border: #2a3a55;
-    --border-soft: rgba(42, 58, 85, 0.55);
+    --border: #263554;
+    --border-soft: rgba(56, 78, 122, 0.45);
     --accent: #22c55e;
     --accent-soft: rgba(34, 197, 94, 0.14);
-    --on-accent: #07131f;
+    --on-accent: #05130c;
     --sky: #38bdf8;
-    --sky-soft: rgba(56, 189, 248, 0.14);
-    --violet: #a78bfa;
-    --violet-soft: rgba(167, 139, 250, 0.14);
-    --amber: #fbbf24;
-    --amber-soft: rgba(251, 191, 36, 0.14);
-    --red: #f87171;
-    --red-soft: rgba(248, 113, 113, 0.14);
-    --shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
-    --glow: radial-gradient(60% 44% at 50% 0%, rgba(34, 197, 94, 0.09), transparent 72%);
-    --chart-bg: #0a101d;
+    --sky-soft: rgba(56, 189, 248, 0.15);
+    --violet: #bb9af7;
+    --violet-soft: rgba(187, 154, 247, 0.15);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.15);
+    --red: #f7768e;
+    --red-soft: rgba(247, 118, 142, 0.15);
+    --shadow: 0 14px 38px rgba(2, 6, 23, 0.52);
+    --glow:
+      radial-gradient(64% 42% at 80% 0%, rgba(56, 189, 248, 0.11), transparent 68%),
+      radial-gradient(54% 38% at 15% 4%, rgba(187, 154, 247, 0.10), transparent 66%),
+      radial-gradient(48% 36% at 50% 0%, rgba(34, 197, 94, 0.08), transparent 72%);
+    --chart-bg: #0b1120;
     --chart-grid: rgba(148, 163, 184, 0.12);
     --series-a: #22c55e;
     --series-b: #38bdf8;
-    --series-c: #a78bfa;
-    --series-d: #fbbf24;
+    --series-c: #bb9af7;
+    --series-d: #f59e0b;
     color-scheme: dark;
   }
 
@@ -57,30 +60,32 @@
     --bg: #f1f5f9;
     --bg-elev: #f8fafc;
     --card: #ffffff;
-    --card-muted: #e9eef6;
-    --card-hover: #dfe7f2;
+    --card-muted: #e8eef7;
+    --card-hover: #dde6f3;
     --fg: #0f172a;
     --muted: #475569;
     --subtle: #64748b;
-    --border: #cbd6e4;
-    --border-soft: rgba(203, 214, 228, 0.85);
-    --accent: #166534;
-    --accent-soft: rgba(22, 101, 52, 0.11);
+    --border: #c9d5e6;
+    --border-soft: rgba(198, 211, 228, 0.85);
+    --accent: #15803d;
+    --accent-soft: rgba(21, 128, 61, 0.11);
     --on-accent: #f8fafc;
-    --sky: #075985;
-    --sky-soft: rgba(7, 89, 133, 0.11);
+    --sky: #0369a1;
+    --sky-soft: rgba(3, 105, 161, 0.11);
     --violet: #6d28d9;
     --violet-soft: rgba(109, 40, 217, 0.11);
     --amber: #b45309;
     --amber-soft: rgba(180, 83, 9, 0.12);
     --red: #b91c1c;
     --red-soft: rgba(185, 28, 28, 0.11);
-    --shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
-    --glow: radial-gradient(60% 44% at 50% 0%, rgba(22, 101, 52, 0.07), transparent 72%);
+    --shadow: 0 10px 28px rgba(15, 23, 42, 0.07);
+    --glow:
+      radial-gradient(60% 40% at 80% 0%, rgba(3, 105, 161, 0.07), transparent 68%),
+      radial-gradient(55% 38% at 20% 4%, rgba(109, 40, 217, 0.06), transparent 66%);
     --chart-bg: #f8fafc;
     --chart-grid: rgba(15, 23, 42, 0.09);
-    --series-a: #166534;
-    --series-b: #075985;
+    --series-a: #15803d;
+    --series-b: #0369a1;
     --series-c: #6d28d9;
     --series-d: #b45309;
     color-scheme: light;
@@ -89,8 +94,8 @@
   :root {
     --font-sans: "IBM Plex Sans Arabic", "Noto Sans Arabic", "Segoe UI", Tahoma, system-ui, -apple-system, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-    --radius: 13px;
-    --max-w: 1340px;
+    --radius: 15px;
+    --max-w: 1360px;
   }
 
   *, *::before, *::after { box-sizing: border-box; }
@@ -112,89 +117,108 @@
   .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
   .mono, code { font-family: var(--font-mono); direction: ltr; unicode-bidi: isolate; }
   code {
-    font-size: 0.86em; padding: 1px 6px; border-radius: 5px;
+    font-size: 0.85em; padding: 1.5px 6px; border-radius: 6px;
     background: var(--card-muted); color: var(--sky);
+    border: 1px solid var(--border-soft);
   }
   :focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
 
   /* Scroll progress */
   #progbar {
     position: fixed; top: 0; right: 0; height: 2.5px; width: 0;
-    background: linear-gradient(270deg, var(--accent), var(--sky), var(--violet));
+    background: linear-gradient(270deg, var(--accent), var(--sky), var(--violet), var(--amber));
     z-index: 60; pointer-events: none;
   }
 
   /* Sticky Top Bar */
   .topbar {
     position: sticky; top: 0; z-index: 40;
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
     border-bottom: 1px solid var(--border-soft);
   }
   .topbar-inner {
     max-width: var(--max-w); margin: 0 auto; padding: 0 24px;
-    height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 14px;
   }
   .brand {
     display: flex; align-items: center; gap: 10px; color: var(--fg);
     text-decoration: none; font-weight: 700; white-space: nowrap;
   }
-  .brand-name { font-size: 15.5px; }
+  .brand-name { font-size: 15.5px; letter-spacing: -0.01em; }
   .ver-badge {
     font-family: var(--font-mono); font-size: 11px; font-weight: 700;
     padding: 2px 9px; border-radius: 999px;
     background: var(--accent-soft); color: var(--accent);
-    border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
   }
-  .nav {
-    display: flex; align-items: center; gap: 4px; overflow-x: auto;
+  .ver-badge.zig {
+    background: var(--amber-soft); color: var(--amber);
+    border-color: color-mix(in srgb, var(--amber) 45%, transparent);
   }
+  .nav { display: flex; align-items: center; gap: 4px; overflow-x: auto; }
   .nav a {
     color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 500;
-    padding: 6px 10px; border-radius: 8px; white-space: nowrap;
+    padding: 6px 11px; border-radius: 9px; white-space: nowrap;
     transition: color .15s, background .15s;
   }
   .nav a:hover { color: var(--fg); background: var(--card-muted); }
   .top-btn {
     display: inline-flex; align-items: center; gap: 6px;
-    height: 32px; padding: 0 12px; border-radius: 8px;
+    height: 33px; padding: 0 13px; border-radius: 9px;
     background: var(--card); color: var(--fg); border: 1px solid var(--border);
     font-family: var(--font-sans); font-size: 12.5px; font-weight: 600;
-    cursor: pointer; transition: border-color .15s, background .15s;
+    cursor: pointer; transition: border-color .15s, background .15s, transform .12s;
   }
   .top-btn:hover { background: var(--card-muted); border-color: var(--sky); }
+  .top-btn:active { transform: scale(0.98); }
   .top-btn svg { width: 14px; height: 14px; }
 
-  .wrap { max-width: var(--max-w); margin: 0 auto; padding: 30px 24px 80px; }
+  .wrap { max-width: var(--max-w); margin: 0 auto; padding: 32px 24px 86px; }
 
   /* Hero */
   .hero {
-    display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
-    gap: 20px; align-items: center; margin-bottom: 34px;
+    display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(320px, 1fr);
+    gap: 22px; align-items: center; margin-bottom: 24px;
   }
   .eyebrow {
     display: inline-flex; align-items: center; gap: 8px;
     font-size: 12px; font-weight: 600; color: var(--accent);
-    background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-    padding: 3px 12px; border-radius: 999px; margin-bottom: 12px;
+    background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+    padding: 4px 13px; border-radius: 999px; margin-bottom: 13px;
   }
-  .eyebrow .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .eyebrow .pulse {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
   .hero h1 {
-    margin: 0 0 10px; font-size: clamp(26px, 3.2vw, 38px); font-weight: 800;
-    line-height: 1.22; letter-spacing: -0.01em;
+    margin: 0 0 11px; font-size: clamp(27px, 3.3vw, 40px); font-weight: 800;
+    line-height: 1.2; letter-spacing: -0.015em;
   }
-  .hero p { margin: 0; color: var(--muted); font-size: 15px; max-width: 66ch; }
+  .hero h1 .grad {
+    background: linear-gradient(95deg, var(--accent), var(--sky) 52%, var(--violet));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hero p { margin: 0; color: var(--muted); font-size: 15px; max-width: 68ch; }
   .hero-kpis {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
   }
   .hkpi {
+    position: relative; overflow: hidden;
     background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
-    padding: 14px 16px; box-shadow: var(--shadow);
+    padding: 15px 16px; box-shadow: var(--shadow);
+    transition: border-color .15s, transform .15s;
+  }
+  .hkpi:hover { border-color: var(--sky); transform: translateY(-2px); }
+  .hkpi::before {
+    content: ""; position: absolute; top: 0; right: 0; left: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--kpi-accent, var(--accent)), transparent);
+    opacity: 0.7;
   }
   .hkpi .k-lbl { font-size: 11.5px; color: var(--muted); font-weight: 600; }
   .hkpi .k-val {
-    font-family: var(--font-mono); font-size: 22px; font-weight: 800;
+    font-family: var(--font-mono); font-size: 23px; font-weight: 800;
     margin: 3px 0 2px; direction: ltr; unicode-bidi: isolate; display: block;
     text-align: right;
   }
@@ -205,12 +229,41 @@
   .c-amber { color: var(--amber); }
   .c-red { color: var(--red); }
 
+  /* Gen-2 Zig + libvaxis Architectural Spotlight */
+  .spotlight {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+    margin-bottom: 36px;
+  }
+  .spot-card {
+    background: linear-gradient(155deg, color-mix(in srgb, var(--card) 92%, var(--spot-c, var(--sky)) 8%), var(--card));
+    border: 1px solid color-mix(in srgb, var(--border) 75%, var(--spot-c, var(--sky)) 25%);
+    border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow);
+  }
+  .spot-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 8px;
+  }
+  .spot-tag {
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+    padding: 2px 8px; border-radius: 999px;
+    background: color-mix(in srgb, var(--spot-c, var(--sky)) 16%, transparent);
+    color: var(--spot-c, var(--sky));
+  }
+  .spot-card h3 { margin: 0 0 6px; font-size: 15.5px; font-weight: 800; }
+  .spot-card p { margin: 0; font-size: 12.8px; color: var(--muted); line-height: 1.6; }
+  .spot-stat {
+    display: flex; align-items: baseline; gap: 8px; margin-top: 10px;
+    padding-top: 10px; border-top: 1px solid var(--border-soft);
+    font-family: var(--font-mono); font-size: 12px;
+  }
+  .spot-stat b { font-size: 16px; color: var(--fg); }
+
   /* Card & Section Shell */
   .card {
     background: var(--card); border: 1px solid var(--border);
     border-radius: var(--radius); box-shadow: var(--shadow);
   }
-  section { margin-top: 52px; scroll-margin-top: 74px; }
+  section { margin-top: 50px; scroll-margin-top: 76px; }
   .sec-head {
     display: flex; align-items: flex-end; justify-content: space-between;
     flex-wrap: wrap; gap: 12px; margin-bottom: 16px;
@@ -246,27 +299,27 @@
   .cmp-selectors { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
   .cmp-selectors label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
   .cmp-select {
-    height: 34px; padding: 0 12px; border-radius: 8px;
+    height: 35px; padding: 0 12px; border-radius: 9px;
     background: var(--card-muted); color: var(--fg); border: 1px solid var(--border);
     font-family: var(--font-mono); font-size: 13px; font-weight: 700; cursor: pointer;
   }
   .vs-chip {
     font-family: var(--font-mono); font-size: 11px; font-weight: 800;
-    padding: 3px 8px; border-radius: 6px; background: var(--sky-soft); color: var(--sky);
+    padding: 3px 9px; border-radius: 7px; background: var(--sky-soft); color: var(--sky);
   }
   .cmp-grid {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px;
   }
   .cmp-box {
     background: var(--card-muted); border: 1px solid var(--border-soft);
-    border-radius: 10px; padding: 12px 14px;
+    border-radius: 11px; padding: 12px 14px;
   }
   .cmp-box .cb-lbl { font-size: 11.5px; color: var(--muted); font-weight: 600; }
   .cmp-box .cb-main {
     display: flex; align-items: baseline; justify-content: space-between;
     gap: 6px; margin-top: 4px;
   }
-  .cmp-box .cb-val { font-family: var(--font-mono); font-size: 19px; font-weight: 800; }
+  .cmp-box .cb-val { font-family: var(--font-mono); font-size: 18.5px; font-weight: 800; }
   .delta-pos {
     font-family: var(--font-mono); font-size: 11.5px; font-weight: 700;
     padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
@@ -286,7 +339,7 @@
 
   /* Score Rings Grid */
   .rings-grid {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
     gap: 11px;
   }
   .ringcard {
@@ -302,11 +355,9 @@
   }
   .ringcard[aria-pressed="true"] {
     border-color: var(--accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 32%, transparent), var(--shadow);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 34%, transparent), var(--shadow);
   }
-  .ringcard.is-b {
-    border-color: var(--sky);
-  }
+  .ringcard.is-b { border-color: var(--sky); }
   .rc-top {
     display: flex; align-items: center; justify-content: space-between;
     margin-bottom: 4px; font-size: 10.5px;
@@ -320,14 +371,15 @@
     font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
     background: var(--accent-soft); color: var(--accent);
   }
+  .zigpill {
+    font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+    background: var(--amber-soft); color: var(--amber);
+  }
   .b-pill {
     font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
     background: var(--sky-soft); color: var(--sky);
   }
-  .rc-tag {
-    font-family: var(--font-mono); font-size: 14.5px; font-weight: 800;
-    margin-bottom: 4px;
-  }
+  .rc-tag { font-family: var(--font-mono); font-size: 14.5px; font-weight: 800; margin-bottom: 4px; }
   .ring { width: 92px; height: 92px; display: block; margin: 2px auto 6px; }
   .ring circle.track { fill: none; stroke: var(--card-muted); stroke-width: 9; }
   .ring circle.val {
@@ -335,17 +387,13 @@
     transform: rotate(-90deg); transform-origin: 50% 50%;
     stroke-dasharray: 314.16; transition: stroke-dashoffset .45s ease;
   }
-  .ring text.pct {
-    fill: var(--fg); font-family: var(--font-mono); font-size: 26px; font-weight: 800;
-  }
+  .ring text.pct { fill: var(--fg); font-family: var(--font-mono); font-size: 26px; font-weight: 800; }
   .ring text.base { fill: var(--muted); font-size: 10px; }
   .rc-era { font-size: 12px; font-weight: 600; color: var(--fg); line-height: 1.35; }
   .rc-delta { font-size: 11px; color: var(--muted); margin-top: 4px; }
 
   /* Growth Charts Row */
-  .charts-two {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
-  }
+  .charts-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .chart-card { padding: 18px 20px; }
   .chart-head {
     display: flex; align-items: flex-start; justify-content: space-between;
@@ -358,8 +406,7 @@
   .swatch { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
   .svg-box {
     background: var(--chart-bg); border: 1px solid var(--border-soft);
-    border-radius: 10px; padding: 10px; overflow-x: auto;
-    direction: ltr;
+    border-radius: 11px; padding: 10px; overflow-x: auto; direction: ltr;
   }
   .svg-box svg { width: 100%; height: auto; display: block; direction: ltr; }
   .chart-note { font-size: 12px; color: var(--muted); margin-top: 10px; }
@@ -371,9 +418,7 @@
   }
   .radar-card, .weights-card { padding: 18px 20px; }
   #radar { width: 100%; max-width: 560px; height: auto; display: block; margin: 0 auto; direction: ltr; }
-  .radar-leg {
-    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 10px;
-  }
+  .radar-leg { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 10px; }
   .leg-btn {
     display: inline-flex; align-items: center; gap: 6px;
     padding: 4px 9px; border-radius: 999px;
@@ -381,112 +426,88 @@
     border: 1px solid var(--border-soft); font-family: var(--font-mono);
     font-size: 11px; font-weight: 600; cursor: pointer;
   }
-  .leg-btn[aria-pressed="true"] {
-    color: var(--fg); border-color: var(--sky); background: var(--card);
-  }
+  .leg-btn[aria-pressed="true"] { color: var(--fg); border-color: var(--sky); background: var(--card); }
   .leg-btn .dot { width: 8px; height: 8px; border-radius: 50%; }
 
   .preset-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
   .wrow {
-    display: grid; grid-template-columns: 120px minmax(0, 1fr) 44px;
+    display: grid; grid-template-columns: 125px minmax(0, 1fr) 44px;
     align-items: center; gap: 10px; margin-bottom: 12px;
   }
   .wrow label { font-size: 13px; font-weight: 600; }
   .wrow input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
-  .wrow output {
-    font-family: var(--font-mono); font-size: 12.5px; font-weight: 700;
-    color: var(--sky); text-align: left; direction: ltr;
-  }
+  .wrow output { font-family: var(--font-mono); font-size: 12.5px; font-weight: 700; color: var(--sky); text-align: left; direction: ltr; }
   .wfoot {
     display: flex; align-items: center; justify-content: space-between;
     padding-top: 12px; border-top: 1px solid var(--border-soft); margin-top: 8px;
     font-size: 12.5px; color: var(--muted);
   }
   .rank-strip {
-    margin-top: 14px; padding: 11px 13px; border-radius: 9px;
+    margin-top: 14px; padding: 11px 13px; border-radius: 10px;
     background: var(--card-muted); border: 1px solid var(--border-soft);
     font-size: 12px; color: var(--muted);
   }
   .rank-strip strong { color: var(--fg); display: block; margin-bottom: 4px; }
-  #rankline { font-family: var(--font-mono); font-size: 11.5px; color: var(--sky); line-height: 1.7; }
+  #rankline { font-family: var(--font-mono); font-size: 11.5px; color: var(--sky); line-height: 1.75; }
 
   /* 5-Axis Breakdown Cards */
-  .axes-grid {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
-  }
+  .axes-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .axis-card { padding: 18px 20px; }
   .axis-card:last-child { grid-column: 1 / -1; }
-  .ax-head {
-    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
-    margin-bottom: 6px;
-  }
+  .ax-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
   .ax-head h3 { margin: 0; font-size: 17px; font-weight: 800; }
   .ax-scores { display: flex; align-items: center; gap: 8px; }
-  .ax-sco {
-    font-family: var(--font-mono); font-size: 20px; font-weight: 800; color: var(--accent);
-  }
-  .ax-sco-b {
-    font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--sky);
-  }
+  .ax-sco { font-family: var(--font-mono); font-size: 20px; font-weight: 800; color: var(--accent); }
+  .ax-sco-b { font-family: var(--font-mono); font-size: 13px; font-weight: 700; color: var(--sky); }
   .ax-formula { font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
   .mini-bars { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
   .barrow {
     display: grid; grid-template-columns: 58px minmax(0, 1fr) 34px;
-    align-items: center; gap: 8px; font-size: 11.5px;
-    padding: 2px 5px; border-radius: 5px;
+    align-items: center; gap: 8px; font-size: 11.5px; padding: 2px 5px; border-radius: 5px;
   }
   .barrow.hl-a { background: var(--accent-soft); font-weight: 700; }
   .barrow.hl-b { background: var(--sky-soft); font-weight: 700; }
   .barrow .bv { font-family: var(--font-mono); color: var(--muted); direction: ltr; text-align: left; }
   .barrow.hl-a .bv { color: var(--accent); }
   .barrow.hl-b .bv { color: var(--sky); }
-  .barrow .btrack {
-    height: 7px; border-radius: 999px; background: var(--card-muted); overflow: hidden;
-  }
-  .barrow .btrack i {
-    display: block; height: 100%; border-radius: 999px; background: var(--sky);
-    transition: width .35s ease;
-  }
+  .barrow .btrack { height: 7px; border-radius: 999px; background: var(--card-muted); overflow: hidden; }
+  .barrow .btrack i { display: block; height: 100%; border-radius: 999px; background: var(--sky); transition: width .35s ease; }
   .barrow.hl-a .btrack i { background: var(--accent); }
   .barrow .bp { font-family: var(--font-mono); text-align: left; direction: ltr; color: var(--muted); }
   .ax-facts {
     font-size: 12.5px; color: var(--muted); margin: 10px 0;
-    padding: 10px 12px; border-radius: 8px; background: var(--card-muted);
+    padding: 10px 12px; border-radius: 9px; background: var(--card-muted);
   }
   .checklist {
     list-style: none; margin: 10px 0 0; padding: 0;
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 6px;
   }
   .checklist li {
     display: flex; align-items: flex-start; gap: 7px;
     font-size: 12px; padding: 5px 8px; border-radius: 7px;
     background: color-mix(in srgb, var(--card-muted) 65%, transparent);
   }
-  .checklist li.miss { opacity: 0.48; }
+  .checklist li.miss { opacity: 0.46; }
   .chk-ico { font-family: var(--font-mono); font-weight: 800; flex-shrink: 0; }
   .chk-ok { color: var(--accent); }
   .chk-no { color: var(--subtle); }
-  .chk-ver {
-    font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
-    color: var(--sky); flex-shrink: 0;
-  }
+  .chk-ver { font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; color: var(--sky); flex-shrink: 0; }
 
   /* Timeline */
   .timeline {
     position: relative; padding-right: 22px;
     border-right: 2px solid var(--border); display: flex; flex-direction: column; gap: 14px;
   }
-  .tnode {
-    position: relative; padding: 16px 18px;
-  }
+  .tnode { position: relative; padding: 16px 18px; }
   .tnode::before {
     content: ""; position: absolute; right: -29px; top: 22px;
     width: 12px; height: 12px; border-radius: 50%;
     background: var(--card); border: 2.5px solid var(--sky);
   }
+  .tnode.gen2::before { border-color: var(--amber); background: var(--amber-soft); }
   .tnode.cur::before {
     background: var(--accent); border-color: var(--accent);
-    box-shadow: 0 0 10px var(--accent);
+    box-shadow: 0 0 11px var(--accent);
   }
   .tnode-head {
     display: flex; align-items: center; justify-content: space-between;
@@ -510,7 +531,7 @@
   thead th:first-child, tbody th {
     position: sticky; right: 0; z-index: 2;
     background: var(--card-muted); text-align: right;
-    font-family: var(--font-sans); min-width: 185px;
+    font-family: var(--font-sans); min-width: 195px;
     border-left: 1px solid var(--border);
   }
   tbody th { font-weight: 600; color: var(--fg); padding: 10px 12px; border-bottom: 1px solid var(--border-soft); }
@@ -520,7 +541,7 @@
     font-family: var(--font-mono); font-size: 11.8px; color: var(--muted);
   }
   tbody td.col-a, thead th.col-a {
-    background: color-mix(in srgb, var(--accent) 12%, var(--card));
+    background: color-mix(in srgb, var(--accent) 13%, var(--card));
     color: var(--fg); font-weight: 700;
   }
   tbody td.col-b, thead th.col-b {
@@ -544,9 +565,8 @@
     font-size: 12.5px; color: var(--muted);
   }
 
-  /* Responsive */
   @media (max-width: 1080px) {
-    .hero, .charts-two, .radar-grid, .axes-grid { grid-template-columns: 1fr; }
+    .hero, .spotlight, .charts-two, .radar-grid, .axes-grid { grid-template-columns: 1fr; }
     .cmp-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (max-width: 720px) {
@@ -565,13 +585,14 @@
 <header class="topbar">
   <div class="topbar-inner">
     <a href="#top" class="brand">
-      <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-        <rect width="32" height="32" rx="7" fill="#080d17" stroke="#2a3a55" stroke-width="1.2"/>
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#070b14" stroke="#263554" stroke-width="1.3"/>
         <path d="M9 7h7.5c4.2 0 7.2 2.8 7.2 6.8 0 4-3 6.8-7.2 6.8H13v4.4H9V7zm4 9.7h3.3c1.9 0 3.2-1.1 3.2-2.9s-1.3-2.9-3.2-2.9H13v5.8z" fill="#22c55e"/>
-        <circle cx="16.4" cy="13.8" r="2.1" fill="#38bdf8"/>
+        <circle cx="16.4" cy="13.8" r="2.2" fill="#38bdf8"/>
       </svg>
       <span class="brand-name">مسطرة إصدارات pakmap</span>
-      <span class="ver-badge ltr">v0.13.1</span>
+      <span class="ver-badge ltr">v2.3.0</span>
+      <span class="ver-badge zig ltr">Zig + libvaxis</span>
     </a>
 
     <nav class="nav" aria-label="أقسام الصفحة">
@@ -594,38 +615,96 @@
   <!-- ============ HERO ============ -->
   <section class="hero" style="margin-top:0">
     <div>
-      <div class="eyebrow"><span class="pulse"></span> سجل هندسي حيّ وموثّق &middot; <span class="ltr">v0.7.0 → v0.13.1</span></div>
-      <h1>كيف نضج <span class="ltr">pakmap</span> عبر <span class="num">16</span> إصدارًا؟</h1>
+      <div class="eyebrow"><span class="pulse"></span> سجل هندسي حيّ وموثّق &middot; <span class="ltr">v0.7.0 → v2.3.0</span></div>
+      <h1>من نواة <span class="ltr">Rust</span> إلى <span class="grad">Zig + libvaxis</span> عبر <span class="num">20</span> إصدارًا</h1>
       <p>
-        مسطرة شفافة وموحّدة تقيس كل إصدار من <span class="ltr">v0.7.0</span> حتى <span class="ltr">v0.13.1</span>
-        بالميزان نفسه: كل رقم مستخرج مباشرة من وسوم المستودع، سجلات الاختبارات، وبوابات <span class="ltr">CI</span> —
-        بلا أرقام مخترعة، وبأوزان تفاعلية تتيح لك إعادة الترتيب حسب أولوياتك.
+        مسطرة شفافة وموحّدة تقيس رحلة <span class="ltr">pakmap</span> كاملة من <span class="ltr">v0.7.0</span> حتى
+        إطلاق <span class="ltr">v2.3.0</span> بالواجهة الطرفية الجديدة على <span class="ltr">libvaxis v0.6.0</span>:
+        كل رقم مستخرج مباشرة من وسوم المستودع، اختبارات <span class="ltr">Rust / Zig / RPC / Vitest / E2E</span>،
+        وقياسات الثنائيات الفعلية — بأوزان تفاعلية ومقارنة مباشرة بين أي إصدارين.
       </p>
     </div>
 
     <div class="hero-kpis">
-      <div class="hkpi">
+      <div class="hkpi" style="--kpi-accent:var(--accent)">
         <div class="k-lbl">مجموع الفحوص الآلية</div>
-        <span class="k-val c-green">697</span>
-        <div class="k-sub">نمو <span class="num">4.25×</span> منذ <span class="ltr">v0.7.0</span> (<span class="num">164</span>) + <span class="num">13</span> فحص <span class="ltr">axe</span></div>
+        <span class="k-val c-green">816</span>
+        <div class="k-sub">نمو <span class="num">4.98×</span> منذ <span class="ltr">v0.7.0</span> (<span class="ltr">567 Rust · 108 Zig · 11 RPC · 71 Vitest · 59 E2E</span>)</div>
       </div>
-      <div class="hkpi">
-        <div class="k-lbl">ثنائي الواجهة <span class="ltr">v0.13.1</span></div>
+      <div class="hkpi" style="--kpi-accent:var(--amber)">
+        <div class="k-lbl">ثنائي CLI/TUI <span class="ltr">(Zig v2.3.0)</span></div>
+        <span class="k-val c-amber">1.74 MB</span>
+        <div class="k-sub"><span class="num">1,737,232 B</span> بـ <span class="ltr">libvaxis + uucode</span> (أصغر بـ <span class="num">74%</span> من Rust)</div>
+      </div>
+      <div class="hkpi" style="--kpi-accent:var(--violet)">
+        <div class="k-lbl">واجهة <span class="ltr">libvaxis v0.6.0</span></div>
+        <span class="k-val c-violet">5 ثيمات</span>
+        <div class="k-sub"><span class="ltr">Tokyo Night</span> + <span class="ltr">Split Inspector</span> + <span class="ltr">OSC 8</span> + <span class="ltr">&minus;1,076</span> سطر</div>
+      </div>
+      <div class="hkpi" style="--kpi-accent:var(--sky)">
+        <div class="k-lbl">ثنائي سطح المكتب <span class="ltr">(GUI)</span></div>
         <span class="k-val c-sky">10.37 MB</span>
-        <div class="k-sub"><span class="num">10,365,608 B</span> تحت سقف <span class="num">10.5M</span> (&minus;<span class="num">80</span> حزمة بناء)</div>
-      </div>
-      <div class="hkpi">
-        <div class="k-lbl">تسريع البناء التزايدي</div>
-        <span class="k-val c-violet">&minus;54%</span>
-        <div class="k-sub">عزل <span class="ltr">cli/tui</span> عن <span class="ltr">pakmap-gui</span> + <span class="ltr">resolver = "3"</span></div>
-      </div>
-      <div class="hkpi">
-        <div class="k-lbl">اختبارات الواجهة والأمان</div>
-        <span class="k-val c-amber">0 warn</span>
-        <div class="k-sub"><span class="ltr">567 Rust · 71 Vitest · 59 E2E · 0 ESLint</span></div>
+        <div class="k-sub">تحت سقف <span class="num">10.5M</span> · <span class="num">13</span> فحص <span class="ltr">axe AA</span> · <span class="num">0</span> تحذير</div>
       </div>
     </div>
   </section>
+
+  <!-- ============ GEN-2 ZIG + LIBVAXIS SPOTLIGHT ============ -->
+  <div class="spotlight" aria-label="ملخص قفزة الجيل الثاني v2.3.0">
+    <article class="spot-card" style="--spot-c:var(--amber)">
+      <div class="spot-top">
+        <span class="spot-tag ltr">CLI FOOTPRINT</span>
+        <span class="num" style="font-size:12px;color:var(--accent)">&minus;74% حجمًا</span>
+      </div>
+      <h3>ثنائي أصلي فائق الخفة بـ <span class="ltr">Zig 0.17.1</span></h3>
+      <p>
+        انتقل <span class="ltr">pakmap</span> CLI/TUI/RPC من ثنائي Rust بحجم ~<span class="num">6.7 MB</span> إلى ثنائي
+        <span class="ltr">Zig ReleaseSmall -Dcpu=baseline</span> بحجم <span class="num">1.74 MB</span> فقط رغم تضمين
+        <span class="ltr">libvaxis</span> وجداول <span class="ltr">uucode</span> كاملة.
+      </p>
+      <div class="spot-stat">
+        <span class="ltr" style="color:var(--muted)">6.70 MB →</span>
+        <b class="ltr c-amber">1.74 MB</b>
+        <span class="ltr" style="color:var(--muted)">(x86_64 baseline)</span>
+      </div>
+    </article>
+
+    <article class="spot-card" style="--spot-c:var(--violet)">
+      <div class="spot-top">
+        <span class="spot-tag ltr">FLAGSHIP TUI</span>
+        <span class="num" style="font-size:12px;color:var(--violet)">libvaxis v0.6.0</span>
+      </div>
+      <h3>واجهة طرفية حصرية بلا كود <span class="ltr">ANSI</span> يدوي</h3>
+      <p>
+        حذف <span class="num">11</span> ملفًا يدويًا واستبدالها بمحرك <span class="ltr">libvaxis</span> مع
+        <span class="ltr">Kitty Keyboard</span>، عرض <span class="ltr">Unicode</span> دقيق للعربية والـ <span class="ltr">CJK</span>،
+        لوحة معاينة <span class="ltr">Inspector</span> بروابط <span class="ltr">OSC 8</span>، وتبديل فوري للثيمات عبر <span class="ltr">Ctrl+T</span>.
+      </p>
+      <div class="spot-stat">
+        <span class="ltr" style="color:var(--muted)">صافي الكود:</span>
+        <b class="ltr c-violet">&minus;1,076 LOC</b>
+        <span class="ltr" style="color:var(--muted)">· 0 تسريب ذاكرة</span>
+      </div>
+    </article>
+
+    <article class="spot-card" style="--spot-c:var(--accent)">
+      <div class="spot-top">
+        <span class="spot-tag ltr">VERIFIED QUALITY</span>
+        <span class="num" style="font-size:12px;color:var(--accent)">816 فحصًا</span>
+      </div>
+      <h3>مصفوفة ضغط وتكامل عابر للغات</h3>
+      <p>
+        تغطي البوابات الآلية الآن <span class="num">567</span> اختبار Rust، <span class="num">108</span> اختبار Zig
+        (تشمل مصفوفة <span class="ltr">0×0..200×60</span> وفحص تباين <span class="ltr">WCAG AA</span>)،
+        <span class="num">11</span> اختبار <span class="ltr">RPC</span>، <span class="num">71</span> Vitest، و<span class="num">59</span> Playwright E2E.
+      </p>
+      <div class="spot-stat">
+        <span class="ltr" style="color:var(--muted)">PTY 2D + CI:</span>
+        <b class="ltr c-green">100% PASS</b>
+        <span class="ltr" style="color:var(--muted)">· 79 مفتاح إعدادات</span>
+      </div>
+    </article>
+  </div>
 
   <!-- ============ SECTION 1: COMPARATOR & SCORE RINGS ============ -->
   <section id="compare" aria-labelledby="h-compare">
@@ -635,12 +714,11 @@
         <h2 id="h-compare">اختر إصدارًا للمعاينة أو قارن أي إصدارين وجهًا لوجه</h2>
       </div>
       <div class="pill-bar" id="viewMode" role="group" aria-label="تصفية عرض الحلقات">
-        <button type="button" class="pill" data-mode="milestones" aria-pressed="true">المحطات الرئيسية (8)</button>
-        <button type="button" class="pill" data-mode="all" aria-pressed="false">جميع الإصدارات (15)</button>
+        <button type="button" class="pill" data-mode="milestones" aria-pressed="true">المحطات الرئيسية (10)</button>
+        <button type="button" class="pill" data-mode="all" aria-pressed="false">جميع الإصدارات (20)</button>
       </div>
     </div>
 
-    <!-- Head-to-Head Comparator -->
     <div class="card cmp-card">
       <div class="cmp-top">
         <div class="cmp-selectors">
@@ -657,7 +735,6 @@
       <div class="cmp-grid" id="cmpGrid"></div>
     </div>
 
-    <!-- Score Rings -->
     <div class="rings-grid" id="rings"></div>
   </section>
 
@@ -666,7 +743,11 @@
     <div class="sec-head">
       <div>
         <div class="kicker">02 &middot; منحنيات التطور والميزانيات</div>
-        <h2 id="h-charts">تراكم الاختبارات وانضباط حجم الثنائي عبر الزمن</h2>
+        <h2 id="h-charts">تراكم الاختبارات وانضباط حجم الثنائيات (CLI و GUI)</h2>
+      </div>
+      <div class="pill-bar" id="sizeChartMode" role="group" aria-label="تبديل مخطط الحجم">
+        <button type="button" class="pill" data-smode="cli" aria-pressed="true">حجم CLI (Rust → Zig)</button>
+        <button type="button" class="pill" data-smode="gui" aria-pressed="false">حجم GUI مقابل السقف</button>
       </div>
     </div>
 
@@ -674,38 +755,38 @@
       <div class="card chart-card">
         <div class="chart-head">
           <div>
-            <h3>نمو الفحوص الآلية (<span class="ltr">v0.7.0 → v0.13.1</span>)</h3>
+            <h3>نمو الفحوص الآلية (<span class="ltr">v0.7.0 → v2.3.0</span>)</h3>
             <div class="chart-sub">أعمدة مكدّسة — انقر على أي عمود لاختيار إصداره</div>
           </div>
           <div class="chart-legend">
             <span><i class="swatch" style="background:var(--accent)"></i>Rust</span>
+            <span><i class="swatch" style="background:var(--amber)"></i>Zig + RPC</span>
             <span><i class="swatch" style="background:var(--sky)"></i>Vitest</span>
             <span><i class="swatch" style="background:var(--violet)"></i>Playwright E2E</span>
           </div>
         </div>
-        <div class="svg-box"><svg id="testsChart" viewBox="0 0 600 240" role="img" aria-label="مخطط نمو الاختبارات الآلية من v0.7.0 إلى v0.13.1"></svg></div>
+        <div class="svg-box"><svg id="testsChart" viewBox="0 0 620 245" role="img" aria-label="مخطط نمو الاختبارات الآلية من v0.7.0 إلى v2.3.0"></svg></div>
         <div class="chart-note">
-          العدّ يشمل الفحوص الفاعلة في <code>cargo test --workspace --locked</code> + <code>vitest</code> + <code>playwright</code>
-          (منذ <span class="ltr">v0.10.2</span> يوجد أيضًا اختبار قياس أداء معزول بـ <code>#[ignore]</code> لقياس تسريع العدسة <span class="num">131×</span>).
+          في الجيل الثاني (<span class="ltr">v2.x</span>) تُضاف اختبارات محرك <span class="ltr">Zig</span> (<span class="num">108</span> وحدة + مصفوفة ضغط <span class="ltr">libvaxis</span>)
+          و<span class="num">11</span> اختبار توافق <span class="ltr">RPC</span> فوق منظومة <span class="ltr">Rust/GUI</span> لتصل إلى <span class="num">816</span> فحصًا آليًا.
         </div>
       </div>
 
       <div class="card chart-card">
         <div class="chart-head">
           <div>
-            <h3>حجم ثنائي الواجهة مقابل بوابة السقف</h3>
-            <div class="chart-sub">الخط المتقطّع يوضح سقف <span class="num">10.0M</span> ثم قرار <span class="ltr">AP-b</span> برفعه إلى <span class="num">10.5M</span> في <span class="ltr">v0.10.0</span></div>
+            <h3 id="sizeTitle">حجم ثنائي CLI: قفزة Rust ← Zig</h3>
+            <div class="chart-sub" id="sizeSub">تقليص جذري من ~6.7 MB في Rust إلى 1.74 MB في Zig + libvaxis</div>
           </div>
-          <div class="chart-legend">
-            <span><i class="swatch" style="background:var(--sky)"></i>منفذ CI</span>
-            <span><i class="swatch" style="background:var(--amber)"></i>بناء محلي</span>
-            <span><i class="swatch" style="background:var(--red)"></i>سقف البوابة</span>
+          <div class="chart-legend" id="sizeLegend">
+            <span><i class="swatch" style="background:var(--sky)"></i>ثنائي Rust</span>
+            <span><i class="swatch" style="background:var(--amber)"></i>ثنائي Zig</span>
           </div>
         </div>
-        <div class="svg-box"><svg id="sizeChart" viewBox="0 0 600 240" role="img" aria-label="مخطط حجم ثنائي الواجهة مقارنة ببوابة السقف"></svg></div>
-        <div class="chart-note">
-          في <span class="ltr">v0.13.1</span> انخفض الثنائي المحلي إلى <span class="num">10,365,608 B</span> (هامش <span class="num">134.4 KB</span> تحت البوابة) بفضل عزل حزم <span class="ltr">CLI/TUI</span> عن <span class="ltr">pakmap-gui</span>.
-          تمييز نقاط <b>منفذ CI</b> عن <b>البناء المحلي</b> يحافظ على صدق المقارنة لأن بناء <span class="ltr">clang+native</span> المحلي يزيد عادة ~<span class="num">30 KB</span> عن حاوية CI.
+        <div class="svg-box"><svg id="sizeChart" viewBox="0 0 620 245" role="img" aria-label="مخطط حجم الثنائي عبر الإصدارات"></svg></div>
+        <div class="chart-note" id="sizeNote">
+          رغم دمج <span class="ltr">libvaxis v0.6.0</span> وجداول <span class="ltr">uucode</span> كاملة في <span class="ltr">v2.3.0</span>،
+          يحافظ ثنائي <span class="ltr">pakmap</span> على حجم <span class="num">1,737,232 B</span> (<span class="num">1.74 MB</span>) بتجميع <span class="ltr">ReleaseSmall -Dcpu=baseline</span>.
         </div>
       </div>
     </div>
@@ -760,7 +841,7 @@
       </div>
       <div class="sec-desc">
         كل محور يحسب درجات كل الوسوم من القائمة النهائية ذاتها — لا معيار مزدوج بين إصدار قديم وجديد.
-        العلامة <span class="ok">✓</span> تعني وجود البند في الإصدار المبروز (<span class="ltr" id="lblA">v0.13.1</span>).
+        العلامة <span class="ok">✓</span> تعني وجود البند في الإصدار المبروز (<span class="ltr" id="lblA">v2.3.0</span>).
       </div>
     </div>
 
@@ -772,12 +853,13 @@
     <div class="sec-head">
       <div>
         <div class="kicker">05 &middot; الخط الزمني الكامل</div>
-        <h2 id="h-time">قصة التطور من <span class="ltr">v0.7.0</span> إلى <span class="ltr">v0.13.1</span></h2>
+        <h2 id="h-time">قصة التطور من <span class="ltr">v0.7.0</span> إلى <span class="ltr">v2.3.0</span></h2>
       </div>
       <div class="pill-bar" id="eraFilters" role="group" aria-label="تصفية الخط الزمني">
-        <button type="button" class="pill" data-era="all" aria-pressed="true">الكل (16)</button>
+        <button type="button" class="pill" data-era="all" aria-pressed="true">الكل (20)</button>
+        <button type="button" class="pill" data-era="gen2" aria-pressed="false">عصر Zig v2.x (4)</button>
         <button type="button" class="pill" data-era="modern" aria-pressed="false">عصر v0.10–v0.13 (9)</button>
-        <button type="button" class="pill" data-era="found" aria-pressed="false">عصر التأسيس v0.7–v0.9 (7)</button>
+        <button type="button" class="pill" data-era="found" aria-pressed="false">التأسيس v0.7–v0.9 (7)</button>
       </div>
     </div>
 
@@ -801,15 +883,15 @@
       </table>
       <p class="srcnote">
         <b>المصادر الموثّقة:</b>
-        تواريخ الوسوم من <code>git for-each-ref</code>؛ عدّ اختبارات Rust وVitest وPlaywright وaxe من شجرة كل وسم وسجل <code>docs/context.md</code>؛
-        بايتات التاربولات وثنائيات CI من سجلات <code>Shipped QA</code>؛ بايتات <code>v0.11.0</code> و<code>v0.13.0</code> و<code>v0.13.1</code> موسومة صراحةً بـ «محلي» لتمييزها عن بناء حاوية CI؛
-        الميزانيات الزمنية من <code>docs/gui-architecture.md</code>.
+        تواريخ الوسوم من <code>git for-each-ref</code>؛ عدّ اختبارات Rust وZig وRPC وVitest وPlaywright وaxe من شجرة كل وسم وسجل <code>docs/context.md</code>؛
+        حجم ثنائي <code>v2.3.0</code> CLI مقاس مباشرةً عبر <code>stat -c '%s' zig/zig-out/bin/pakmap-zig</code> (<code>1,737,232 B</code> بـ <code>ReleaseSmall -Dcpu=baseline</code>)؛
+        بايتات التاربولات وثنائيات CI من سجلات <code>Shipped QA</code>؛ الميزانيات الزمنية من <code>docs/gui-architecture.md</code>.
       </p>
     </div>
   </section>
 
   <footer>
-    <span>آخر تحديث للبيانات: <span class="num">2026-12-09</span> · مستودع <span class="ltr mono">kenjaku-dev/pakmap</span></span>
+    <span>آخر تحديث للبيانات: <span class="num">2026-12-30</span> · مستودع <span class="ltr mono">kenjaku-dev/pakmap</span> · الإصدار <span class="ltr mono">v2.3.0</span></span>
     <span>ملف واحد ذاتي الاحتواء · بلا تبعيات خارجية · يعمل بلا إنترنت</span>
   </footer>
 </main>
@@ -818,13 +900,14 @@
 "use strict";
 
 /* ============================================================================
-   1. GROUND-TRUTH DATASET — ALL 16 RELEASES (v0.7.0 -> v0.13.1)
-   Every count & byte value verified from git tags, docs/context.md & target/release.
+   1. GROUND-TRUTH DATASET — ALL 20 RELEASES (v0.7.0 -> v2.3.0)
+   Every count & byte value verified from git tags, docs/context.md & release binaries.
    ============================================================================ */
 var RAW = [
   {
     v: "v0.7.0", date: "2026-10-16", era: "CLI + TUI (أداء W-Z)", group: "found", milestone: true,
-    rust: 164, rustCli: 164, rustGui: 0, e2e: 0, vitest: 0, axe: 0,
+    rust: 164, rustCli: 164, rustGui: 0, zig: 0, rpc: 0, e2e: 0, vitest: 0, axe: 0,
+    cliBytes: 5767168, cliEngine: "Rust",
     guiBytes: null, sizeKind: null, gateBytes: null, guiTar: null, cliTar: 2588961,
     feedback: "فوري في الطرفية", fb: 100, enforce: 100, perfBonus: 0,
     shasums: false, guard: false, catalogKeys: 0,
@@ -835,7 +918,8 @@ var RAW = [
   },
   {
     v: "v0.8.0", date: "2026-10-18", era: "أول واجهة سطح مكتب", group: "found", milestone: true,
-    rust: 172, rustCli: 164, rustGui: 8, e2e: 32, vitest: 23, axe: 12,
+    rust: 172, rustCli: 164, rustGui: 8, zig: 0, rpc: 0, e2e: 32, vitest: 23, axe: 12,
+    cliBytes: 6391488, cliEngine: "Rust",
     guiBytes: 9407456, sizeKind: "CI", gateBytes: 10000000, guiTar: 3996919, cliTar: 2827834,
     feedback: "انتظار أعمى ~1.1s", fb: 0, enforce: 40, perfBonus: 0,
     shasums: false, guard: false, catalogKeys: 0,
@@ -846,7 +930,8 @@ var RAW = [
   },
   {
     v: "v0.9.0", date: "2026-10-27", era: "تراي + PKGBUILD + CSP", group: "found", milestone: false,
-    rust: 183, rustCli: 164, rustGui: 19, e2e: 35, vitest: 23, axe: 12,
+    rust: 183, rustCli: 164, rustGui: 19, zig: 0, rpc: 0, e2e: 35, vitest: 23, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 9937024, sizeKind: "CI", gateBytes: 10000000, guiTar: 4217009, cliTar: 2828820,
     feedback: "انتظار أعمى ~1.1s", fb: 0, enforce: 40, perfBonus: 0,
     shasums: false, guard: false, catalogKeys: 0,
@@ -857,7 +942,8 @@ var RAW = [
   },
   {
     v: "v0.9.1", date: "2026-10-27", era: "splash + شفافية AUR", group: "found", milestone: false,
-    rust: 185, rustCli: 166, rustGui: 19, e2e: 36, vitest: 28, axe: 12,
+    rust: 185, rustCli: 166, rustGui: 19, zig: 0, rpc: 0, e2e: 36, vitest: 28, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 9947480, sizeKind: "CI", gateBytes: 10000000, guiTar: 4223992, cliTar: 2829674,
     feedback: "هوية ~0.2s ثم ~1.1s", fb: 95, enforce: 40, perfBonus: 0,
     shasums: false, guard: false, catalogKeys: 0,
@@ -868,7 +954,8 @@ var RAW = [
   },
   {
     v: "v0.9.2", date: "2026-10-29", era: "بوابات الحجم و exit 4", group: "found", milestone: false,
-    rust: 189, rustCli: 166, rustGui: 23, e2e: 36, vitest: 28, axe: 12,
+    rust: 189, rustCli: 166, rustGui: 23, zig: 0, rpc: 0, e2e: 36, vitest: 28, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 9948144, sizeKind: "CI", gateBytes: 10000000, guiTar: 4221768, cliTar: 2829676,
     feedback: "هوية ~0.2s + ميزانية 3s", fb: 95, enforce: 70, perfBonus: 0,
     shasums: false, guard: false, catalogKeys: 0,
@@ -878,7 +965,8 @@ var RAW = [
   },
   {
     v: "v0.9.3", date: "2026-10-31", era: "تحصين + SHASUMS", group: "found", milestone: false,
-    rust: 236, rustCli: 211, rustGui: 25, e2e: 36, vitest: 35, axe: 12,
+    rust: 236, rustCli: 211, rustGui: 25, zig: 0, rpc: 0, e2e: 36, vitest: 35, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 9982368, sizeKind: "CI", gateBytes: 10000000, guiTar: 4237114, cliTar: 2849641,
     feedback: "هوية ~0.2s + بوابة CI 3s", fb: 95, enforce: 100, perfBonus: 0,
     shasums: true, guard: true, catalogKeys: 0,
@@ -889,7 +977,8 @@ var RAW = [
   },
   {
     v: "v0.9.4", date: "2026-11-01", era: "تنظيف بعقد مشترك", group: "found", milestone: true,
-    rust: 242, rustCli: 217, rustGui: 25, e2e: 36, vitest: 35, axe: 12,
+    rust: 242, rustCli: 217, rustGui: 25, zig: 0, rpc: 0, e2e: 36, vitest: 35, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 9982368, sizeKind: "CI", gateBytes: 10000000, guiTar: 4237284, cliTar: 2849787,
     feedback: "هوية ~0.2s + بوابة CI 3s", fb: 95, enforce: 100, perfBonus: 0,
     shasums: true, guard: true, catalogKeys: 0,
@@ -899,7 +988,8 @@ var RAW = [
   },
   {
     v: "v0.10.0", date: "2026-11-04", era: "محرك الإعدادات الموحّد", group: "modern", milestone: true,
-    rust: 317, rustCli: 286, rustGui: 31, e2e: 50, vitest: 60, axe: 12,
+    rust: 317, rustCli: 286, rustGui: 31, zig: 0, rpc: 0, e2e: 50, vitest: 60, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 10085968, sizeKind: "CI", gateBytes: 10500000, guiTar: 4287604, cliTar: 2921161,
     feedback: "هوية ~0.2s + D1 قبل الرسم", fb: 95, enforce: 100, perfBonus: 5,
     shasums: true, guard: true, catalogKeys: 66,
@@ -910,7 +1000,8 @@ var RAW = [
   },
   {
     v: "v0.10.1", date: "2026-11-08", era: "عدسة TUI (F/T) + تحديثات", group: "modern", milestone: false,
-    rust: 405, rustCli: 374, rustGui: 31, e2e: 50, vitest: 60, axe: 12,
+    rust: 405, rustCli: 374, rustGui: 31, zig: 0, rpc: 0, e2e: 50, vitest: 60, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 10089424, sizeKind: "CI", gateBytes: 10500000, guiTar: null, cliTar: null,
     feedback: "هوية ~0.2s + بوابة CI 3s", fb: 95, enforce: 100, perfBonus: 10,
     shasums: true, guard: true, catalogKeys: 67,
@@ -920,7 +1011,8 @@ var RAW = [
   },
   {
     v: "v0.10.2", date: "2026-11-08", era: "تنظيف + تسريع العدسة 131×", group: "modern", milestone: false,
-    rust: 409, rustCli: 378, rustGui: 31, e2e: 50, vitest: 60, axe: 12,
+    rust: 409, rustCli: 378, rustGui: 31, zig: 0, rpc: 0, e2e: 50, vitest: 60, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 10086864, sizeKind: "CI", gateBytes: 10500000, guiTar: 4287420, cliTar: 2933594,
     feedback: "هوية ~0.2s + عدسة 131×", fb: 95, enforce: 100, perfBonus: 35,
     shasums: true, guard: true, catalogKeys: 67,
@@ -930,7 +1022,8 @@ var RAW = [
   },
   {
     v: "v0.10.3", date: "2026-11-10", era: "إكمالات + man + --info", group: "modern", milestone: false,
-    rust: 420, rustCli: 389, rustGui: 31, e2e: 50, vitest: 60, axe: 12,
+    rust: 420, rustCli: 389, rustGui: 31, zig: 0, rpc: 0, e2e: 50, vitest: 60, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: null, sizeKind: null, gateBytes: 10500000, guiTar: null, cliTar: null,
     feedback: "هوية ~0.2s + بوابة CI 3s", fb: 95, enforce: 100, perfBonus: 35,
     shasums: true, guard: true, catalogKeys: 67,
@@ -939,10 +1032,11 @@ var RAW = [
     ]
   },
   {
-    v: "v0.11.0", date: "2026-11-21", era: "IPC غير متزامن + Debug + صيانة", group: "modern", milestone: true,
-    rust: 467, rustCli: 430, rustGui: 37, e2e: 50, vitest: 63, axe: 12,
+    v: "v0.11.0", date: "2026-11-21", era: "IPC غير متزامن + Debug + صيانة", group: "modern", milestone: false,
+    rust: 467, rustCli: 430, rustGui: 37, zig: 0, rpc: 0, e2e: 50, vitest: 63, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 10206976, sizeKind: "محلي", gateBytes: 10500000, guiTar: null, cliTar: null,
-    feedback: "هوية ~0.2s + خيط واجهة حر", fb: 95, enforce: 100, perfBonus: 80,
+    feedback: "هوية ~0.2s + خيط واجهة حر", fb: 95, enforce: 100, perfBonus: 65,
     shasums: true, guard: true, catalogKeys: 71,
     notes: [
       "<b>إنهاء تجمّد الواجهة بـ spawn_blocking</b>: نقل get_updates / get_news / get_stats / package_info إلى مسبح الخيوط مع بوابة انحراف command_context.rs.",
@@ -950,73 +1044,125 @@ var RAW = [
     ]
   },
   {
-    v: "v0.11.1", date: "2026-11-22", era: "دمج AppImage وتحصينه", group: "modern", milestone: true,
-    rust: 511, rustCli: 473, rustGui: 38, e2e: 55, vitest: 69, axe: 12,
+    v: "v0.11.1", date: "2026-11-22", era: "دمج AppImage وتحصينه", group: "modern", milestone: false,
+    rust: 511, rustCli: 473, rustGui: 38, zig: 0, rpc: 0, e2e: 55, vitest: 69, axe: 12,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: null, sizeKind: null, gateBytes: 10500000, guiTar: null, cliTar: null,
-    feedback: "هوية ~0.2s + 9 أوامر async", fb: 95, enforce: 100, perfBonus: 85,
+    feedback: "هوية ~0.2s + 9 أوامر async", fb: 95, enforce: 100, perfBonus: 70,
     shasums: true, guard: true, catalogKeys: 72,
     notes: [
       "<b>دمج محلي لـ AppImage بلا تنفيذ الملف أبدًا</b>: فحص إزاحة Type-2 ELF، قراءة unsquashfs -lls/-cat بلا فك على القرص، تجاهل Exec=، تخزين 0600→0700، قفل flock، وSHA-256 إلزامي مع حظر SSRF (+38 اختبار تحصين و5 E2E)."
     ]
   },
   {
-    v: "v0.12.0", date: "2026-11-23", era: "نهضة TUI الخماسية", group: "modern", milestone: true,
-    rust: 556, rustCli: 518, rustGui: 38, e2e: 55, vitest: 69, axe: 12,
+    v: "v0.12.0", date: "2026-11-23", era: "نهضة TUI الخماسية (Rust)", group: "modern", milestone: true,
+    rust: 556, rustCli: 518, rustGui: 38, zig: 0, rpc: 0, e2e: 55, vitest: 69, axe: 12,
+    cliBytes: 7025459, cliEngine: "Rust",
     guiBytes: 10367464, sizeKind: "CI", gateBytes: 10500000, guiTar: 4492834, cliTar: 3111878,
-    feedback: "هوية ~0.2s + TUI خماسي", fb: 95, enforce: 100, perfBonus: 90,
+    feedback: "هوية ~0.2s + TUI خماسي", fb: 95, enforce: 100, perfBonus: 75,
     shasums: true, guard: true, catalogKeys: 78,
     notes: [
       "<b>نهضة TUI عبر 5 مراحل (+45 اختبار Rust)</b>: تباين WCAG مقاس آليًا، أعمدة متراصة، طقم رموز موحّد ASCII/Unicode، دعم 60×14 حتى 200×50، و78 مفتاح إعدادات موثّق."
     ]
   },
   {
-    v: "v0.13.0", date: "2026-12-08", era: "تحصين + ثورة تصميم GUI", group: "modern", milestone: true,
-    rust: 558, rustCli: 520, rustGui: 38, e2e: 59, vitest: 71, axe: 13,
+    v: "v0.13.0", date: "2026-12-08", era: "تحصين + ثورة تصميم GUI", group: "modern", milestone: false,
+    rust: 558, rustCli: 520, rustGui: 38, zig: 0, rpc: 0, e2e: 59, vitest: 71, axe: 13,
+    cliBytes: null, cliEngine: "Rust",
     guiBytes: 10376744, sizeKind: "محلي", gateBytes: 10500000, guiTar: null, cliTar: null,
-    feedback: "هوية ~0.2s + تجربة v0.13", fb: 95, enforce: 100, perfBonus: 100,
+    feedback: "هوية ~0.2s + تجربة v0.13", fb: 95, enforce: 100, perfBonus: 80,
     shasums: true, guard: true, catalogKeys: 79,
     notes: [
-      "<b>تحصين النظام وبناء أنظف</b>: DirBuilder::mode(0o700) لمجلدات خاصة آمنة تحت أي umask، تثبيت AWS_LC_SYS_USE_SYSTEM=0 في Makefile، مزامنة pakmap-gui في version-sync.sh، و0 تحذيرات ESLint، وتسريع Vitest (isolate: false → ~8s).",
-      "<b>ثورة تصميم وتجربة GUI + theme.preset (79 مفتاحًا)</b>: خطّان متناغمان (sans + mono)، شريط علوي موحّد h-12، لوحة أوامر Ctrl+K، فرز (Relevance/Name/Votes/Popularity)، طيّ مجموعات المصادر، تصفح المثبتات واليتامى بلا نص بحث، تحديث قسري Re-check، وقائمة يتامى تفاعلية مع 13 فحص axe (WCAG 2.1 AA)."
+      "<b>تحصين النظام وبناء أنظف</b>: DirBuilder::mode(0o700) لمجلدات خاصة آمنة تحت أي umask، تثبيت AWS_LC_SYS_USE_SYSTEM=0 في Makefile، 0 تحذيرات ESLint، وتسريع Vitest.",
+      "<b>ثورة تصميم GUI + theme.preset (79 مفتاحًا)</b>: شريط علوي موحّد h-12، لوحة أوامر Ctrl+K، فرز متقدم، طيّ مجموعات المصادر، يتامى تفاعلية، و13 فحص axe AA."
     ]
   },
   {
-    v: "v0.13.1", date: "2026-12-09", era: "تسريع البناء + تحسين CLI/TUI + دليل الإطلاق", group: "modern", milestone: true, current: true,
-    rust: 567, rustCli: 529, rustGui: 38, e2e: 59, vitest: 71, axe: 13,
+    v: "v0.13.1", date: "2026-12-09", era: "عزل الحزم + دليل الإطلاق", group: "modern", milestone: true,
+    rust: 567, rustCli: 529, rustGui: 38, zig: 0, rpc: 0, e2e: 59, vitest: 71, axe: 13,
+    cliBytes: 6700000, cliEngine: "Rust",
     guiBytes: 10365608, sizeKind: "محلي", gateBytes: 10500000, guiTar: null, cliTar: null,
-    feedback: "هوية ~0.2s + بناء أسرع 54%", fb: 95, enforce: 100, perfBonus: 100,
+    feedback: "هوية ~0.2s + بناء أسرع 54%", fb: 95, enforce: 100, perfBonus: 85,
     shasums: true, guard: true, catalogKeys: 79,
     notes: [
-      "<b>قفزة سرعة البناء ونظافة الشيفرة</b>: عزل ميزات cli/tui عن pakmap-gui (−80 حزمة بناء وتقليص البناء التزايدي >53%)، resolver = \"3\"، تقليم ميزات toml/crossterm/clap، إزالة 47 تحذير unreachable_pub و9 redundant_clone، وتفكيك tui/app.rs (lens/ops/osc52) وmain.rs وتوحيد open_alpm.",
-      "<b>تحسينات CLI/TUI وإصلاحات موثّقة + دليل الإطلاق</b>: خيار الفرز الشامل --sort عبر المصادر في CLI و--json، تصفح --installed-only بلا استعلام، تشديد --config <PATH> (خروج 2 بدل التراجع الصامت)، إصلاح --clean --dry-run لـ Flatpak وإصلاح stats::cache_size، إضافة VotesDesc وشارة [high-contrast] الحية في TUI، ومزامنة mockIpc.ts، وتأسيس docs/release-workflow.md (سياسة SemVer الصارمة)."
+      "<b>قفزة سرعة البناء ونظافة الشيفرة</b>: عزل ميزات cli/tui عن pakmap-gui (−80 حزمة بناء وتقليص البناء التزايدي >53%)، resolver = \"3\"، و0 تحذيرات unreachable_pub.",
+      "<b>تحسينات CLI/TUI + دليل الإطلاق</b>: --sort الشامل، تصفح --installed-only بلا استعلام، تشديد --config <PATH>، وتأسيس docs/release-workflow.md."
+    ]
+  },
+  {
+    v: "v2.0.0", date: "2026-12-29", era: "الهجرة الكاملة إلى Zig 0.17.1", group: "gen2", milestone: true,
+    rust: 567, rustCli: 529, rustGui: 38, zig: 107, rpc: 11, e2e: 59, vitest: 71, axe: 13,
+    cliBytes: 1363148, cliEngine: "Zig",
+    guiBytes: 10365608, sizeKind: "CI", gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "إقلاع فوري Zig (~1.3 MB)", fb: 100, enforce: 100, perfBonus: 92,
+    shasums: true, guard: true, catalogKeys: 79,
+    notes: [
+      "<b>تحول معماري كامل للـ CLI/TUI/RPC إلى Zig 0.17.1</b>: ربط مباشر بـ libalpm 16 وlibpcre2-8 عبر addTranslateC بتقليص حجم الثنائي >5× (~7.0 MB ← 1.36 MB).",
+      "<b>محرك NDJSON RPC مدمج (pakmap --rpc)</b> بـ 11/11 اختبار توافق، ومطابقة 100% لكتالوج الـ 79 مفتاحًا وdocs/settings.md و12/12 لقطة TUI ذهبية."
+    ]
+  },
+  {
+    v: "v2.0.1", date: "2026-12-29", era: "توافق المعالجات -Dcpu=baseline", group: "gen2", milestone: false,
+    rust: 567, rustCli: 529, rustGui: 38, zig: 107, rpc: 11, e2e: 59, vitest: 71, axe: 13,
+    cliBytes: 1363148, cliEngine: "Zig",
+    guiBytes: 10365608, sizeKind: "CI", gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "ثنائي Zig محمول (baseline)", fb: 100, enforce: 100, perfBonus: 94,
+    shasums: true, guard: true, catalogKeys: 79,
+    notes: [
+      "<b>إصلاح محمولية x86_64</b>: تثبيت -Dcpu=baseline في release.yml وci.yml وPKGBUILD وMakefile لمنع SIGILL على المعالجات التي لا تدعم AVX-512."
+    ]
+  },
+  {
+    v: "v2.2.0", date: "2026-12-29", era: "تحصين Zig TUI + pakmap-update", group: "gen2", milestone: true,
+    rust: 567, rustCli: 529, rustGui: 38, zig: 112, rpc: 11, e2e: 59, vitest: 71, axe: 13,
+    cliBytes: 1415000, cliEngine: "Zig",
+    guiBytes: 10365608, sizeKind: "CI", gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "بث حيّ + كاش 32 + 0 تسريب", fb: 100, enforce: 100, perfBonus: 96,
+    shasums: true, guard: true, catalogKeys: 79,
+    notes: [
+      "<b>تحصين خماسي لمحرك Zig TUI</b>: SearchInbox بعدّاد مراجع يمنع UAF، تعقيم CWE-150 لكل حقول Package، بث متوازٍ عبر BatchCtx، كاش FIFO لـ 32 استعلامًا، وأخبار Arch غير متزامنة.",
+      "<b>إصلاحات PTY الحيّ وأداة pakmap-update</b>: إسكات stderr داخل الشاشة البديلة، Ctrl+C شامل، تدفق النتائج الفوري، وتوفير أداة pakmap-update --from-source."
+    ]
+  },
+  {
+    v: "v2.3.0", date: "2026-12-30", era: "واجهة libvaxis v0.6.0 الحصرية", group: "gen2", milestone: true, current: true,
+    rust: 567, rustCli: 529, rustGui: 38, zig: 108, rpc: 11, e2e: 59, vitest: 71, axe: 13,
+    cliBytes: 1737232, cliEngine: "Zig",
+    guiBytes: 10365608, sizeKind: "CI", gateBytes: 10500000, guiTar: null, cliTar: null,
+    feedback: "libvaxis + 5 ثيمات + OSC 8", fb: 100, enforce: 100, perfBonus: 100,
+    shasums: true, guard: true, catalogKeys: 79,
+    notes: [
+      "<b>إعادة بناء TUI بالكامل على libvaxis v0.6.0</b>: استبدال 11 ملفًا يدويًا (−1,076 سطرًا صافيًا) بدعم Kitty Keyboard وuucode للعربية والـ CJK، وSynchronized Output، وOSC 52/8، وScrollbar حقيقي في ثنائي 1.74 MB فقط.",
+      "<b>تصميم حصري متدرّج</b>: 5 ثيمات Truecolor مفحوصة WCAG AA (Tokyo Night افتراضيًا + Catppuccin Mocha + Nord + Gruvbox Dark + High Contrast) مع تبديل حيّ Ctrl+T، لوحة Split Inspector بروابط OSC 8، لوحة أوامر Ctrl+P، وSettings Studio بشريط معاينة ألوان حيّ."
     ]
   }
 ];
 
 var VR = RAW.map(function (r) { return r.v; });
 function vi(v) { return VR.indexOf(v); }
-function total(r) { return r.rust + (r.e2e || 0) + (r.vitest || 0); }
-var MAX_TOTAL = total(RAW[RAW.length - 1]); // 697
+function zigTotal(r) { return (r.zig || 0) + (r.rpc || 0); }
+function total(r) { return r.rust + zigTotal(r) + (r.e2e || 0) + (r.vitest || 0); }
+var MAX_TOTAL = Math.max.apply(null, RAW.map(total)); // 820 (v2.2.0) / 816 (v2.3.0)
 
 /* ============================================================================
-   2. FIVE FAIR AXES — SAME RULER ACROSS ALL 16 RELEASES
+   2. FIVE FAIR AXES — SAME RULER ACROSS ALL 20 RELEASES
    ============================================================================ */
 var AXES = [
   {
-    key: "reliability", name: "الموثوقية", color: "var(--accent)",
-    formula: "(Rust + E2E + Vitest) ÷ 697 × 100 — مقاسة بأعلى سجل موثّق (v0.13.1)",
-    score: function (r) { return Math.round(total(r) / MAX_TOTAL * 100); },
-    facts: "نمت التغطية الآلية 4.25× من 164 اختبارًا في v0.7.0 إلى 697 اختبارًا نشطًا في v0.13.1 (567 Rust + 71 Vitest + 59 Playwright E2E) إضافةً إلى 13 فحص وصول axe بلا أي مخالفة."
+    key: "reliability", name: "الموثوقية والاختبارات", color: "var(--accent)",
+    formula: "(Rust + Zig + RPC + E2E + Vitest) ÷ " + MAX_TOTAL + " × 100 — معيار موحّد عبر كل الإصدارات",
+    score: function (r) { return Math.min(100, Math.round(total(r) / MAX_TOTAL * 100)); },
+    facts: "ارتفع رصيد الفحوص الآلية قرابة 5× من 164 اختبارًا في v0.7.0 إلى 816 اختبارًا نشطًا في v2.3.0 (567 Rust + 108 Zig + 11 RPC + 71 Vitest + 59 Playwright E2E) زائد 13 فحص وصول axe واختبارات ضغط 0×0..200×60 بلا تسريب."
   },
   {
-    key: "perf", name: "أداء الإقلاع والاستجابة", color: "var(--sky)",
-    formula: "45% جودة أول ظهور + 30% بوابات الإقلاع والحجم (exit 3/4 + CI) + 25% استجابة وقت التشغيل (عدسة 131×، spawn_blocking، بناء تزايدي أسرع 54%)",
-    score: function (r) { return Math.round(0.45 * r.fb + 0.30 * r.enforce + 0.25 * r.perfBonus); },
-    facts: "v0.7.0 فوري في الطرفية بلا تكلفة WebView؛ v0.9.1 أضاف splash (~0.2s)؛ v0.9.2–0.9.3 ألزمت بوابة exit 4 (3s) في CI؛ v0.10.2 سرّعت عدسة TUI بـ 131×؛ v0.11.0 حرّرت خيط الواجهة بـ spawn_blocking لـ 9 أوامر ثقيلة؛ v0.13.0 سرّعت Vitest ~10×؛ v0.13.1 قلّصت حزم بناء pakmap-gui بـ 80 حزمة واختصرت البناء التزايدي >53% وخفّضت حجم الثنائي 11 KB."
+    key: "perf", name: "الأداء وخفّة الثنائي", color: "var(--sky)",
+    formula: "40% سرعة الإقلاع والاستجابة + 30% بوابات CI والحجم + 30% تحسينات المحرك (Zig −74% حجمًا، عدسة 131×، بث متوازٍ، libvaxis)",
+    score: function (r) { return Math.round(0.40 * r.fb + 0.30 * r.enforce + 0.30 * r.perfBonus); },
+    facts: "من قفزة AppStream/AUR في v0.7.0، إلى عدسة 131× في v0.10.2 وspawn_blocking في v0.11.0 وعزل الحزم (−54% بناءً) في v0.13.1، وصولًا إلى ثنائي Zig v2.3.0 بحجم 1.74 MB فقط مع بث متوازٍ للنتائج وSynchronized Output عبر libvaxis."
   },
   {
     key: "sec", name: "الأمان والتحصين", color: "var(--violet)",
-    formula: "عدد البنود المتحققة في الإصدار ÷ 17 بندًا موثّقًا × 100",
+    formula: "عدد البنود المتحققة في الإصدار ÷ 19 بندًا موثّقًا × 100",
     items: [
       ["وضع القراءة فقط (readonly)", "v0.7.0"],
       ["تأكيد صريح قبل الأوامر الخطرة", "v0.7.0"],
@@ -1034,18 +1180,20 @@ var AXES = [
       ["فشل مغلق في install.sh عند غياب SHASUMS + بوابة command_context", "v0.11.0"],
       ["دمج AppImage بلا تنفيذ (ELF + unsquashfs + flock + SHA-256 + منع SSRF)", "v0.11.1"],
       ["DirBuilder(0o700) لمجلدات خاصة محصّنة ضد umask", "v0.13.0"],
-      ["مزامنة نسخة pakmap-gui + تثبيت vendored aws-lc-sys", "v0.13.0"]
+      ["حماية CWE-377/367/150 وSSRF أصلية في محرك Zig 0.17.1", "v2.0.0"],
+      ["تعقيم CWE-150 لكل حقول Package + SearchInbox بعدّاد مراجع ضد UAF", "v2.2.0"],
+      ["عزل Frame Arena في libvaxis + حارس تعليق TTY آمن + 0 تسريب ذاكرة", "v2.3.0"]
     ],
     score: function (r) {
       var c = 0;
       this.items.forEach(function (it) { if (vi(it[1]) <= vi(r.v)) c += 1; });
       return Math.round(c / this.items.length * 100);
     },
-    facts: "كل بند مربوط بوسم دخوله الفعلي واختباراته في الشيفرة. أبرز قفزات التحصين جاءت في v0.9.3 (أمن التوزيع)، v0.11.1 (تدقيق AppImage بـ 38 اختبارًا)، وv0.13.0 (إصلاح umask لـ create_private_dir)."
+    facts: "كل طبقة أمان موثّقة باختبارات تلقائية: من بوابات الروابط وAppImage في Rust، إلى تعقيم CWE-150 الكامل وعدّاد مراجع SearchInbox وإدارة ذاكرة libvaxis الآمنة في Zig v2.3.0."
   },
   {
     key: "ux", name: "التجربة والواجهة", color: "var(--accent)",
-    formula: "عدد البنود المتحققة في الإصدار ÷ 18 بندًا موثّقًا × 100",
+    formula: "عدد البنود المتحققة في الإصدار ÷ 21 بندًا موثّقًا × 100",
     items: [
       ["بحث متدرّج (repo يرسم أولًا)", "v0.8.0"],
       ["تأكيد + سجل تقدّم + إلغاء بين المراحل", "v0.8.0"],
@@ -1062,20 +1210,23 @@ var AXES = [
       ["صيانة كاش AUR عند الإقلاع + إعدادات Debug", "v0.11.0"],
       ["تبويب إدارة AppImage في GUI و CLI", "v0.11.1"],
       ["نهضة TUI الخماسية (تباين WCAG + أعمدة + رموز موحّدة)", "v0.12.0"],
-      ["ثيم theme.preset (high-contrast) و 79 مفتاح إعدادات", "v0.13.0"],
-      ["شريط علوي h-12 + خطان (sans/mono) + لوحة أوامر Ctrl+K", "v0.13.0"],
-      ["فرز نتائج + طيّ المصادر + يتامى تفاعلية + تحديث قسري + 13 axe", "v0.13.0"]
+      ["ثيم theme.preset و 79 مفتاح إعدادات + شريط h-12 + Ctrl+K", "v0.13.0"],
+      ["فرز نتائج + طيّ المصادر + يتامى تفاعلية + 13 فحص axe AA", "v0.13.0"],
+      ["إقلاع CLI/TUI أصلي بـ Zig + إكمالات 5 صدفات + واجهة RPC", "v2.0.0"],
+      ["بث حيّ فوري للنتائج + Ctrl+C شامل + أداة pakmap-update", "v2.2.0"],
+      ["واجهة libvaxis v0.6.0 + 5 ثيمات Truecolor حيّة (Ctrl+T)", "v2.3.0"],
+      ["Split Inspector + روابط OSC 8 + Settings Studio + Toast عائم", "v2.3.0"]
     ],
     score: function (r) {
       var c = 0;
       this.items.forEach(function (it) { if (vi(it[1]) <= vi(r.v)) c += 1; });
       return Math.round(c / this.items.length * 100);
     },
-    facts: "تشمل القائمة تطور الواجهة الرسومية والطرفية معًا: من أول بحث متدرّج في v0.8.0، إلى محرك الإعدادات في v0.10.0، ونهضة TUI الخماسية في v0.12.0، وصولًا إلى ثورة تصميم وتجربة GUI في v0.13.0."
+    facts: "تتوّج v2.3.0 تجربة الطرفية بواجهة libvaxis v0.6.0: خمس لوحات ألوان Truecolor مفحوصة التباين، Split Inspector بروابط OSC 8، Command Palette، واستوديو إعدادات حيّ."
   },
   {
     key: "tr", name: "الشفافية والانضباط", color: "var(--amber)",
-    formula: "عدد البنود المتحققة في الإصدار ÷ 12 بندًا موثّقًا × 100",
+    formula: "عدد البنود المتحققة في الإصدار ÷ 14 بندًا موثّقًا × 100",
     items: [
       ["عبارات إنسانية واضحة لا أكواد مبهمة", "v0.7.0"],
       ["إعلان أخطاء repo صراحةً (repo_err)", "v0.8.0"],
@@ -1088,14 +1239,16 @@ var AXES = [
       ["--clean --json وملاحظة صيانة صادقة + *_worker_failed", "v0.11.0"],
       ["لقطات AppStream ومصفوفة دقة 60×14→200×50", "v0.12.0"],
       ["0 تحذيرات ESLint + Re-check قسري + نسخ سجل Ops", "v0.13.0"],
-      ["دليل release-workflow.md + تشديد --config + مزامنة mockIpc.ts + 0 unreachable_pub", "v0.13.1"]
+      ["دليل release-workflow.md + تشديد --config + مزامنة mockIpc.ts", "v0.13.1"],
+      ["مزامنة إصدار Zig/Cargo/AUR/Landing آليًا + بوابة -Dcpu=baseline", "v2.0.1"],
+      ["فحص PTY 2D حيّ + تقليص −1,076 سطرًا عبر libvaxis + بوابة WCAG AA", "v2.3.0"]
     ],
     score: function (r) {
       var c = 0;
       this.items.forEach(function (it) { if (vi(it[1]) <= vi(r.v)) c += 1; });
       return Math.round(c / this.items.length * 100);
     },
-    facts: "انضباط هندسي يجعل الوثائق اختبارات حيّة: أي انحراف بين كتالوج الإعدادات وdocs/settings.md، أو بين بوابة الروابط والمحاكي، أو بين سياق الأوامر وcommand_context.rs يُفشل البناء فورًا."
+    facts: "كل رقم في هذه المسطرة مربوط ببوابة آلية: من توليد docs/settings.md، ومزامنة 8 ملفات إصدار بـ version-sync.sh، إلى فحوصات PTY 2D الحية لـ libvaxis في v2.3.0."
   }
 ];
 
@@ -1107,21 +1260,18 @@ var PRESETS = {
 };
 
 var WEIGHTS = Object.assign({}, PRESETS.balanced);
-var selA = RAW.length - 1; // v0.13.1
-var selB = vi("v0.13.0");  // compare against previous release
+var selA = RAW.length - 1;    // v2.3.0
+var selB = vi("v0.13.1");     // compare Gen-2 Zig flagship vs last Rust CLI milestone
 var ringMode = "milestones";
 var eraFilter = "all";
+var sizeChartMode = "cli";
 var radarShown = {};
-["v0.8.0", "v0.9.4", "v0.10.0", "v0.13.0", "v0.13.1"].forEach(function (v) { radarShown[v] = true; });
+["v0.8.0", "v0.10.0", "v0.13.1", "v2.0.0", "v2.3.0"].forEach(function (v) { radarShown[v] = true; });
 
 function fmt(n) { return n.toLocaleString("en-US"); }
 function wrapLatin(text) {
   return String(text).replace(/[A-Za-z0-9][A-Za-z0-9,@#\/\.\-\+_:×µ–→]*[A-Za-z0-9×µ]|[A-Za-z0-9]/g,
     function (tok) { return '<span class="ltr">' + tok + "</span>"; });
-}
-function axisScore(i, key) {
-  for (var k = 0; k < AXES.length; k++) if (AXES[k].key === key) return AXES[k].score(RAW[i]);
-  return 0;
 }
 function overall(i) {
   var sum = 0, wsum = 0;
@@ -1135,17 +1285,18 @@ function overall(i) {
 /* ============================================================================
    3. COMPARATOR (A vs B) & SCORE RINGS
    ============================================================================ */
-function deltaPill(diff, suffix) {
+function deltaPill(diff, suffix, invertGood) {
   suffix = suffix || "";
   if (diff === 0) return '<span class="delta-eq">0' + suffix + "</span>";
   var sign = diff > 0 ? "+" : "";
-  var cls = diff > 0 ? "delta-pos" : "delta-neg";
+  var isGood = invertGood ? (diff < 0) : (diff > 0);
+  var cls = isGood ? "delta-pos" : "delta-neg";
   return '<span class="' + cls + '">' + sign + fmt(diff) + suffix + "</span>";
 }
 
 function renderSelects() {
   var opts = RAW.map(function (r, i) {
-    return '<option value="' + i + '">' + r.v + " — " + r.date + "</option>";
+    return '<option value="' + i + '">' + r.v + " — " + r.date + " (" + r.cliEngine + ")</option>";
   }).join("");
   var a = document.getElementById("selA");
   var b = document.getElementById("selB");
@@ -1158,12 +1309,18 @@ function renderComparator() {
   var sa = overall(selA), sb = overall(selB);
   var ta = total(ra), tb = total(rb);
 
-  var szVal = ra.guiBytes != null ? (ra.guiBytes / 1000000).toFixed(2) + " MB" : "—";
-  var szDelta = '<span class="delta-eq">—</span>';
+  var cliVal = ra.cliBytes != null ? (ra.cliBytes / 1000000).toFixed(2) + " MB" : "—";
+  var cliDelta = '<span class="delta-eq">—</span>';
+  if (ra.cliBytes != null && rb.cliBytes != null) {
+    var pct = Math.round(((ra.cliBytes - rb.cliBytes) / rb.cliBytes) * 100);
+    cliDelta = deltaPill(pct, "%", true);
+  }
+
+  var guiVal = ra.guiBytes != null ? (ra.guiBytes / 1000000).toFixed(2) + " MB" : "—";
+  var guiDelta = '<span class="delta-eq">—</span>';
   if (ra.guiBytes != null && rb.guiBytes != null) {
     var kb = Math.round((ra.guiBytes - rb.guiBytes) / 1000);
-    var cls = kb <= 0 ? "delta-pos" : "delta-eq";
-    szDelta = '<span class="' + cls + '">' + (kb > 0 ? "+" : "") + fmt(kb) + " KB</span>";
+    guiDelta = deltaPill(kb, " KB", true);
   }
 
   var boxes = [
@@ -1177,13 +1334,13 @@ function renderComparator() {
       lbl: "مجموع الفحوص الآلية",
       val: fmt(ta),
       delta: deltaPill(ta - tb),
-      sub: "Rust " + fmt(ra.rust) + " · Vitest " + ra.vitest + " · E2E " + ra.e2e
+      sub: "Rust " + fmt(ra.rust) + (zigTotal(ra) ? " · Zig+RPC " + zigTotal(ra) : "") + " · GUI " + (ra.vitest + ra.e2e)
     },
     {
-      lbl: "اختبارات Rust (نواة + واجهة)",
-      val: fmt(ra.rust),
-      delta: deltaPill(ra.rust - rb.rust),
-      sub: ra.rustCli + " CLI/lib + " + ra.rustGui + " GUI"
+      lbl: "ثنائي CLI/TUI (" + ra.cliEngine + ")",
+      val: cliVal,
+      delta: cliDelta,
+      sub: ra.cliBytes ? fmt(ra.cliBytes) + " B · " + ra.cliEngine : "غير مقاس لهذا الوسم"
     },
     {
       lbl: "مفاتيح كتالوج الإعدادات",
@@ -1192,9 +1349,9 @@ function renderComparator() {
       sub: ra.catalogKeys ? "كتالوج موحّد + docs/settings.md" : "قبل محرك v0.10.0"
     },
     {
-      lbl: "ثنائي الواجهة (" + (ra.sizeKind || "—") + ")",
-      val: szVal,
-      delta: szDelta,
+      lbl: "ثنائي الواجهة GUI (" + (ra.sizeKind || "—") + ")",
+      val: guiVal,
+      delta: guiDelta,
       sub: ra.guiBytes ? fmt(ra.guiBytes) + " B · سقف " + (ra.gateBytes / 1000000).toFixed(1) + "M" : "غير مقاس لهذا الوسم"
     }
   ];
@@ -1209,7 +1366,7 @@ function renderComparator() {
 }
 
 function ringSVG(pct) {
-  var c = 2 * Math.PI * 50; // r=50 -> 314.16
+  var c = 2 * Math.PI * 50;
   return '<svg class="ring" viewBox="0 0 120 120" aria-hidden="true">' +
     '<circle class="track" cx="60" cy="60" r="50"></circle>' +
     '<circle class="val" cx="60" cy="60" r="50" style="stroke-dashoffset:' + (c * (1 - pct / 100)).toFixed(1) + '"></circle>' +
@@ -1230,17 +1387,18 @@ function renderRings() {
   var box = document.getElementById("rings");
   box.innerHTML = list.map(function (x) {
     var r = x.r, i = x.i, s = overall(i);
-    var prev = i > 0 ? RAW[i - 1] : null;
-    var delta = prev ? ("+" + (total(r) - total(prev)) + " فحص") : "نقطة الأساس";
     var pill = r.current ? '<span class="nowpill">الأحدث</span>'
-      : (i === selB ? '<span class="b-pill">مقارنة B</span>' : "");
+      : (i === selB ? '<span class="b-pill">مقارنة B</span>'
+      : (r.group === "gen2" ? '<span class="zigpill">Zig</span>' : ""));
+    var sub = r.cliBytes ? ((r.cliBytes / 1000000).toFixed(2) + " MB " + r.cliEngine + " · " + total(r) + " فحص")
+      : (total(r) + " فحص إجمالي");
     return '<button type="button" class="ringcard' + (i === selB && i !== selA ? " is-b" : "") +
       '" data-i="' + i + '" aria-pressed="' + (i === selA) + '">' +
       '<div class="rc-top"><span class="rankbadge">#' + rankMap[i] + '</span>' + pill + '</div>' +
       '<div class="rc-tag ltr">' + r.v + '</div>' +
       ringSVG(s) +
       '<div class="rc-era">' + wrapLatin(r.era) + '</div>' +
-      '<div class="rc-delta">' + wrapLatin(delta + " · " + total(r) + " إجمالي") + '</div>' +
+      '<div class="rc-delta">' + wrapLatin(sub) + '</div>' +
     '</button>';
   }).join("");
 
@@ -1255,18 +1413,22 @@ function renderRings() {
 }
 
 /* ============================================================================
-   4. SVG CHARTS: TEST GROWTH + BINARY SIZE VS GATE
+   4. SVG CHARTS: TEST GROWTH + CLI/GUI BINARY SIZE
    ============================================================================ */
+function shortVer(v) {
+  return v.indexOf("v0.") === 0 ? v.slice(3) : v.slice(1);
+}
+
 function drawTestsChart() {
   var svg = document.getElementById("testsChart");
-  var W = 600, H = 240, padL = 38, padR = 12, padT = 22, padB = 38;
+  var W = 620, H = 245, padL = 38, padR = 12, padT = 22, padB = 38;
   var plotW = W - padL - padR, plotH = H - padT - padB;
-  var maxV = 720;
+  var maxV = 860;
   var step = plotW / RAW.length;
-  var bw = Math.min(24, step * 0.64);
+  var bw = Math.min(20, step * 0.66);
 
   var out = "";
-  [0, 200, 400, 600, 700].forEach(function (tick) {
+  [0, 200, 400, 600, 800].forEach(function (tick) {
     var y = padT + plotH - (tick / maxV) * plotH;
     out += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="var(--chart-grid)" stroke-width="1"/>';
     out += '<text x="' + (padL - 6) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-family="var(--font-mono)" font-size="9">' + tick + "</text>";
@@ -1276,25 +1438,27 @@ function drawTestsChart() {
     var cx = padL + i * step + step / 2;
     var x = cx - bw / 2;
     var hRust = (r.rust / maxV) * plotH;
+    var hZig = (zigTotal(r) / maxV) * plotH;
     var hVit = (r.vitest / maxV) * plotH;
     var hE2e = (r.e2e / maxV) * plotH;
     var yBase = padT + plotH;
+    var topY = yBase - hRust - hZig - hVit - hE2e;
     var isA = i === selA, isB = i === selB;
-    var op = (isA || isB) ? "1" : "0.82";
+    var op = (isA || isB) ? "1" : "0.84";
 
     out += '<g class="tbar" data-i="' + i + '" style="cursor:pointer;opacity:' + op + '">';
-    out += '<title>' + r.v + ': ' + total(r) + ' (Rust ' + r.rust + ', Vitest ' + r.vitest + ', E2E ' + r.e2e + ')</title>';
+    out += '<title>' + r.v + ': ' + total(r) + ' (Rust ' + r.rust + ', Zig+RPC ' + zigTotal(r) + ', Vitest ' + r.vitest + ', E2E ' + r.e2e + ')</title>';
     out += '<rect x="' + x.toFixed(1) + '" y="' + (yBase - hRust).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hRust.toFixed(1) + '" rx="2" fill="var(--accent)"/>';
-    if (hVit > 0) out += '<rect x="' + x.toFixed(1) + '" y="' + (yBase - hRust - hVit).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hVit.toFixed(1) + '" fill="var(--sky)"/>';
-    if (hE2e > 0) out += '<rect x="' + x.toFixed(1) + '" y="' + (yBase - hRust - hVit - hE2e).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hE2e.toFixed(1) + '" rx="2" fill="var(--violet)"/>';
+    if (hZig > 0) out += '<rect x="' + x.toFixed(1) + '" y="' + (yBase - hRust - hZig).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hZig.toFixed(1) + '" fill="var(--amber)"/>';
+    if (hVit > 0) out += '<rect x="' + x.toFixed(1) + '" y="' + (yBase - hRust - hZig - hVit).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hVit.toFixed(1) + '" fill="var(--sky)"/>';
+    if (hE2e > 0) out += '<rect x="' + x.toFixed(1) + '" y="' + topY.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hE2e.toFixed(1) + '" rx="2" fill="var(--violet)"/>';
     if (isA) {
-      out += '<rect x="' + (x - 2).toFixed(1) + '" y="' + (yBase - hRust - hVit - hE2e - 2).toFixed(1) + '" width="' + (bw + 4).toFixed(1) + '" height="' + (hRust + hVit + hE2e + 4).toFixed(1) + '" rx="3" fill="none" stroke="var(--fg)" stroke-width="1.4"/>';
+      out += '<rect x="' + (x - 2).toFixed(1) + '" y="' + (topY - 2).toFixed(1) + '" width="' + (bw + 4).toFixed(1) + '" height="' + (yBase - topY + 4).toFixed(1) + '" rx="3" fill="none" stroke="var(--fg)" stroke-width="1.4"/>';
     }
-    if (i === 0 || i === 1 || i === 6 || i === 7 || i === 11 || i === 14 || isA) {
-      out += '<text x="' + cx.toFixed(1) + '" y="' + (yBase - hRust - hVit - hE2e - 5).toFixed(1) + '" text-anchor="middle" fill="var(--fg)" font-family="var(--font-mono)" font-size="8.8" font-weight="700">' + total(r) + "</text>";
+    if (i === 0 || i === 7 || i === 15 || i === 16 || isA) {
+      out += '<text x="' + cx.toFixed(1) + '" y="' + (topY - 5).toFixed(1) + '" text-anchor="middle" fill="var(--fg)" font-family="var(--font-mono)" font-size="8.6" font-weight="700">' + total(r) + "</text>";
     }
-    var lbl = r.v.replace("v0.", "");
-    out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="' + (isA ? "var(--accent)" : isB ? "var(--sky)" : "var(--muted)") + '" font-family="var(--font-mono)" font-size="8.6" font-weight="' + (isA || isB ? "800" : "500") + '">' + lbl + "</text>";
+    out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="' + (isA ? "var(--accent)" : isB ? "var(--sky)" : "var(--muted)") + '" font-family="var(--font-mono)" font-size="7.8" font-weight="' + (isA || isB ? "800" : "500") + '">' + shortVer(r.v) + "</text>";
     out += "</g>";
   });
 
@@ -1310,53 +1474,96 @@ function drawTestsChart() {
 
 function drawSizeChart() {
   var svg = document.getElementById("sizeChart");
-  var pts = RAW.map(function (r, i) { return { r: r, i: i }; }).filter(function (x) { return x.r.guiBytes != null; });
-  var W = 600, H = 240, padL = 48, padR = 18, padT = 22, padB = 38;
+  var W = 620, H = 245, padL = 48, padR = 20, padT = 24, padB = 38;
   var plotW = W - padL - padR, plotH = H - padT - padB;
-  var minB = 9200000, maxB = 10700000;
-  function yOf(bytes) { return padT + plotH - ((bytes - minB) / (maxB - minB)) * plotH; }
-  function xOf(idx) { return padL + (idx / (pts.length - 1)) * plotW; }
-
   var out = "";
-  [9400000, 9800000, 10000000, 10200000, 10500000].forEach(function (b) {
-    var y = yOf(b);
-    out += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="var(--chart-grid)" stroke-width="1"/>';
-    out += '<text x="' + (padL - 6) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-family="var(--font-mono)" font-size="9">' + (b / 1000000).toFixed(1) + "M</text>";
-  });
 
-  // Stepped CI gate line: 10.0M up to v0.9.4 (idx 5 in pts), then 10.5M from v0.10.0 (idx 6)
-  var splitX = (xOf(5) + xOf(6)) / 2;
-  var y10 = yOf(10000000), y105 = yOf(10500000);
-  out += '<path d="M ' + padL + ' ' + y10.toFixed(1) + ' L ' + splitX.toFixed(1) + ' ' + y10.toFixed(1) +
-    ' L ' + splitX.toFixed(1) + ' ' + y105.toFixed(1) + ' L ' + (W - padR) + ' ' + y105.toFixed(1) +
-    '" fill="none" stroke="var(--red)" stroke-width="1.8" stroke-dasharray="6 4"/>';
-  out += '<text x="' + (padL + 10) + '" y="' + (y10 - 7).toFixed(1) + '" text-anchor="start" fill="var(--red)" font-family="var(--font-mono)" font-size="8.8" font-weight="700">10.0M gate</text>';
-  out += '<text x="' + (W - padR - 4) + '" y="' + (y105 - 7).toFixed(1) + '" text-anchor="end" fill="var(--red)" font-family="var(--font-mono)" font-size="8.8" font-weight="700">10.5M gate (AP-b)</text>';
+  if (sizeChartMode === "cli") {
+    document.getElementById("sizeTitle").textContent = "حجم ثنائي CLI/TUI: قفزة Rust ← Zig";
+    document.getElementById("sizeSub").textContent = "تقليص جذري من ~6.7 MB في Rust إلى 1.74 MB في Zig + libvaxis";
+    document.getElementById("sizeLegend").innerHTML =
+      '<span><i class="swatch" style="background:var(--sky)"></i>ثنائي Rust</span>' +
+      '<span><i class="swatch" style="background:var(--amber)"></i>ثنائي Zig</span>';
+    document.getElementById("sizeNote").innerHTML =
+      'رغم دمج <span class="ltr">libvaxis v0.6.0</span> وجداول <span class="ltr">uucode</span> كاملة في <span class="ltr">v2.3.0</span>، يحافظ ثنائي <span class="ltr">pakmap</span> على حجم <span class="num">1,737,232 B</span> (<span class="num">1.74 MB</span>) بتجميع <span class="ltr">ReleaseSmall -Dcpu=baseline</span>.';
 
-  // Polyline & area
-  var linePts = pts.map(function (p, k) { return xOf(k).toFixed(1) + "," + yOf(p.r.guiBytes).toFixed(1); }).join(" ");
-  var areaPts = xOf(0).toFixed(1) + "," + (padT + plotH) + " " + linePts + " " + xOf(pts.length - 1).toFixed(1) + "," + (padT + plotH);
-  out += '<polygon points="' + areaPts + '" fill="var(--sky)" fill-opacity="0.11"/>';
-  out += '<polyline points="' + linePts + '" fill="none" stroke="var(--sky)" stroke-width="2.2"/>';
+    var pts = RAW.map(function (r, i) { return { r: r, i: i }; }).filter(function (x) { return x.r.cliBytes != null; });
+    var maxB = 7600000;
+    var step = plotW / pts.length;
+    var bw = Math.min(44, step * 0.54);
 
-  // Data nodes
-  pts.forEach(function (p, k) {
-    var cx = xOf(k), cy = yOf(p.r.guiBytes);
-    var isLocal = p.r.sizeKind === "محلي";
-    var isA = p.i === selA;
-    var fill = isLocal ? "var(--amber)" : "var(--sky)";
-    out += '<g class="spt" data-i="' + p.i + '" style="cursor:pointer">';
-    out += '<title>' + p.r.v + ': ' + fmt(p.r.guiBytes) + ' B (' + p.r.sizeKind + ')</title>';
-    out += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + (isA ? 6 : 4.2) + '" fill="' + fill + '" stroke="' + (isA ? "var(--fg)" : "var(--card)") + '" stroke-width="' + (isA ? 2 : 1.4) + '"/>';
-    if (k === 0 || k === 5 || k === 6 || k === pts.length - 1 || isA) {
-      var lx = cx, ly = cy - 10, anc = "middle";
-      if (k === 0) { lx = cx + 6; anc = "start"; }
-      if (k === pts.length - 1) { lx = cx - 4; ly = cy + 16; anc = "end"; }
-      out += '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="' + anc + '" fill="var(--fg)" font-family="var(--font-mono)" font-size="8.6" font-weight="700">' + (p.r.guiBytes / 1000000).toFixed(2) + "M</text>";
-    }
-    out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="' + (isA ? "var(--accent)" : "var(--muted)") + '" font-family="var(--font-mono)" font-size="8.4">' + p.r.v.replace("v0.", "") + "</text>";
-    out += "</g>";
-  });
+    [0, 2000000, 4000000, 6000000, 7500000].forEach(function (b) {
+      var y = padT + plotH - (b / maxB) * plotH;
+      out += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="var(--chart-grid)" stroke-width="1"/>';
+      out += '<text x="' + (padL - 6) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-family="var(--font-mono)" font-size="9">' + (b / 1000000).toFixed(1) + "M</text>";
+    });
+
+    pts.forEach(function (p, k) {
+      var cx = padL + k * step + step / 2;
+      var x = cx - bw / 2;
+      var h = (p.r.cliBytes / maxB) * plotH;
+      var y = padT + plotH - h;
+      var isZig = p.r.cliEngine === "Zig";
+      var isA = p.i === selA;
+      var fill = isZig ? "var(--amber)" : "var(--sky)";
+      out += '<g class="spt" data-i="' + p.i + '" style="cursor:pointer">';
+      out += '<title>' + p.r.v + ' (' + p.r.cliEngine + '): ' + fmt(p.r.cliBytes) + ' B</title>';
+      out += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="5" fill="' + fill + '" fill-opacity="' + (isA ? "1" : "0.84") + '" stroke="' + (isA ? "var(--fg)" : "none") + '" stroke-width="1.6"/>';
+      out += '<text x="' + cx.toFixed(1) + '" y="' + (y - 6).toFixed(1) + '" text-anchor="middle" fill="var(--fg)" font-family="var(--font-mono)" font-size="8.8" font-weight="700">' + (p.r.cliBytes / 1000000).toFixed(2) + "M</text>";
+      out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="' + (isA ? "var(--accent)" : "var(--muted)") + '" font-family="var(--font-mono)" font-size="8.4" font-weight="' + (isA ? "800" : "500") + '">' + p.r.v + "</text>";
+      out += "</g>";
+    });
+  } else {
+    document.getElementById("sizeTitle").textContent = "حجم ثنائي الواجهة GUI مقابل بوابة السقف";
+    document.getElementById("sizeSub").textContent = "سقف 10.0M ثم قرار AP-b برفعه إلى 10.5M مع LTO الكامل";
+    document.getElementById("sizeLegend").innerHTML =
+      '<span><i class="swatch" style="background:var(--sky)"></i>منفذ CI</span>' +
+      '<span><i class="swatch" style="background:var(--amber)"></i>بناء محلي</span>' +
+      '<span><i class="swatch" style="background:var(--red)"></i>سقف البوابة</span>';
+    document.getElementById("sizeNote").innerHTML =
+      'يحافظ ثنائي <span class="ltr">pakmap-gui</span> على <span class="num">10,365,608 B</span> (هامش <span class="num">134.4 KB</span> تحت بوابة <span class="num">10.5M</span>) مع <span class="ltr">fat LTO</span> كامل وفحص <span class="ltr">xvfb smoke</span>.';
+
+    var gpts = RAW.map(function (r, i) { return { r: r, i: i }; }).filter(function (x) { return x.r.guiBytes != null; });
+    var minB = 9200000, maxB2 = 10700000;
+    function yOf(bytes) { return padT + plotH - ((bytes - minB) / (maxB2 - minB)) * plotH; }
+    function xOf(idx) { return padL + (idx / (gpts.length - 1)) * plotW; }
+
+    [9400000, 9800000, 10000000, 10200000, 10500000].forEach(function (b) {
+      var y = yOf(b);
+      out += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="var(--chart-grid)" stroke-width="1"/>';
+      out += '<text x="' + (padL - 6) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" fill="var(--muted)" font-family="var(--font-mono)" font-size="9">' + (b / 1000000).toFixed(1) + "M</text>";
+    });
+
+    var splitX = (xOf(5) + xOf(6)) / 2;
+    var y10 = yOf(10000000), y105 = yOf(10500000);
+    out += '<path d="M ' + padL + ' ' + y10.toFixed(1) + ' L ' + splitX.toFixed(1) + ' ' + y10.toFixed(1) +
+      ' L ' + splitX.toFixed(1) + ' ' + y105.toFixed(1) + ' L ' + (W - padR) + ' ' + y105.toFixed(1) +
+      '" fill="none" stroke="var(--red)" stroke-width="1.8" stroke-dasharray="6 4"/>';
+    out += '<text x="' + (padL + 8) + '" y="' + (y10 - 7).toFixed(1) + '" text-anchor="start" fill="var(--red)" font-family="var(--font-mono)" font-size="8.6" font-weight="700">10.0M gate</text>';
+    out += '<text x="' + (W - padR - 4) + '" y="' + (y105 - 7).toFixed(1) + '" text-anchor="end" fill="var(--red)" font-family="var(--font-mono)" font-size="8.6" font-weight="700">10.5M gate</text>';
+
+    var linePts = gpts.map(function (p, k) { return xOf(k).toFixed(1) + "," + yOf(p.r.guiBytes).toFixed(1); }).join(" ");
+    var areaPts = xOf(0).toFixed(1) + "," + (padT + plotH) + " " + linePts + " " + xOf(gpts.length - 1).toFixed(1) + "," + (padT + plotH);
+    out += '<polygon points="' + areaPts + '" fill="var(--sky)" fill-opacity="0.12"/>';
+    out += '<polyline points="' + linePts + '" fill="none" stroke="var(--sky)" stroke-width="2.2"/>';
+
+    gpts.forEach(function (p, k) {
+      var cx = xOf(k), cy = yOf(p.r.guiBytes);
+      var isLocal = p.r.sizeKind === "محلي";
+      var isA = p.i === selA;
+      var fill = isLocal ? "var(--amber)" : "var(--sky)";
+      out += '<g class="spt" data-i="' + p.i + '" style="cursor:pointer">';
+      out += '<title>' + p.r.v + ': ' + fmt(p.r.guiBytes) + ' B (' + p.r.sizeKind + ')</title>';
+      out += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="' + (isA ? 5.8 : 4) + '" fill="' + fill + '" stroke="' + (isA ? "var(--fg)" : "var(--card)") + '" stroke-width="' + (isA ? 2 : 1.4) + '"/>';
+      if (k === 0 || k === 6 || k === gpts.length - 1 || isA) {
+        var ly = cy - 10;
+        if (k === gpts.length - 1) ly = cy + 16;
+        out += '<text x="' + cx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="middle" fill="var(--fg)" font-family="var(--font-mono)" font-size="8.4" font-weight="700">' + (p.r.guiBytes / 1000000).toFixed(2) + "M</text>";
+      }
+      out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" fill="' + (isA ? "var(--accent)" : "var(--muted)") + '" font-family="var(--font-mono)" font-size="7.6">' + shortVer(p.r.v) + "</text>";
+      out += "</g>";
+    });
+  }
 
   svg.innerHTML = out;
   svg.querySelectorAll(".spt").forEach(function (g) {
@@ -1396,7 +1603,6 @@ function drawRadar() {
     s += '<text x="' + x.toFixed(1) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="' + anchor + '" fill="var(--fg)" font-size="12.5" font-weight="700">' + ax.name + "</text>";
   });
 
-  // Draw secondary shown releases first, then B, then A on top
   RAW.forEach(function (r, i) {
     if (i === selA || i === selB || !radarShown[r.v]) return;
     var pts = AXES.map(function (a, k) { return pt(k, a.score(r)); }).join(" ");
@@ -1464,8 +1670,8 @@ function renderWeights() {
 }
 
 function drawRank() {
-  var list = RAW.map(function (r, i) { return { v: r.v, s: overall(i) }; })
-    .sort(function (a, b) { return b.s - a.s; });
+  var list = RAW.map(function (r, i) { return { v: r.v, s: overall(i), i: i }; })
+    .sort(function (a, b) { return b.s - a.s || b.i - a.i; });
   document.getElementById("rankline").textContent =
     list.slice(0, 8).map(function (x, k) { return "#" + (k + 1) + " " + x.v + " (" + x.s + ")"; }).join("  ·  ");
   var W = 0;
@@ -1526,15 +1732,16 @@ function renderTimeline() {
     return eraFilter === "all" || r.group === eraFilter;
   });
   document.getElementById("timelineList").innerHTML = list.map(function (r) {
-    var sz = r.guiBytes != null ? (" · واجهة " + fmt(r.guiBytes) + " B (" + r.sizeKind + ")") : "";
-    return '<article class="card tnode' + (r.current ? " cur" : "") + '">' +
+    var sz = r.cliBytes != null ? (" · CLI " + (r.cliBytes / 1000000).toFixed(2) + " MB (" + r.cliEngine + ")") : "";
+    var ztxt = zigTotal(r) > 0 ? (" + " + r.zig + " Zig + " + r.rpc + " RPC") : "";
+    return '<article class="card tnode' + (r.group === "gen2" ? " gen2" : "") + (r.current ? " cur" : "") + '">' +
       '<div class="tnode-head">' +
         '<div class="tnode-title">' +
-          '<span class="ver-badge ltr">' + r.v + "</span>" +
+          '<span class="ver-badge' + (r.group === "gen2" ? " zig" : "") + ' ltr">' + r.v + "</span>" +
           "<h3>" + wrapLatin(r.era) + "</h3>" +
           (r.current ? '<span class="nowpill">الإصدار الحالي</span>' : "") +
         "</div>" +
-        '<div class="tnode-meta">' + wrapLatin(r.date + " · " + r.rust + " Rust + " + r.vitest + " vitest + " + r.e2e + " e2e" + sz) + "</div>" +
+        '<div class="tnode-meta">' + wrapLatin(r.date + " · " + r.rust + " Rust" + ztxt + " + " + r.vitest + " vitest + " + r.e2e + " e2e" + sz) + "</div>" +
       "</div>" +
       "<ul>" + r.notes.map(function (n) { return "<li>" + wrapLatin(n) + "</li>"; }).join("") + "</ul>" +
     "</article>";
@@ -1550,28 +1757,26 @@ function renderRaw() {
 
   var rows = [
     ["تاريخ الوسم", function (r) { return r.date; }],
-    ["اختبارات Rust (الإجمالي)", function (r) { return fmt(r.rust); }],
+    ["محرك CLI / TUI", function (r) { return r.cliEngine; }],
+    ["ثنائي CLI (بايت)", function (r) { return r.cliBytes == null ? "—" : fmt(r.cliBytes); }],
+    ["اختبارات Zig + RPC", function (r) { return zigTotal(r) ? (r.zig + " + " + r.rpc) : "—"; }],
     ["اختبارات Rust (CLI/lib + GUI)", function (r) { return r.rustCli + " + " + r.rustGui; }],
-    ["اختبارات Vitest", function (r) { return r.vitest ? fmt(r.vitest) : "—"; }],
-    ["اختبارات Playwright E2E", function (r) { return r.e2e ? fmt(r.e2e) : "—"; }],
+    ["اختبارات Vitest + E2E", function (r) { return (r.vitest + r.e2e) ? (r.vitest + " + " + r.e2e) : "—"; }],
     ["مجموع الفحوص الآلية", function (r) { return fmt(total(r)); }],
     ["فحوص الوصول axe (AA)", function (r) { return r.axe ? fmt(r.axe) : "—"; }],
     ["مفاتيح محرك الإعدادات", function (r) { return r.catalogKeys ? fmt(r.catalogKeys) : "—"; }],
-    ["ثنائي الواجهة (بايت)", function (r) {
+    ["ثنائي الواجهة GUI (بايت)", function (r) {
       return r.guiBytes == null ? "—" : fmt(r.guiBytes) + ' <span class="src-badge">' + r.sizeKind + "</span>";
     }],
     ["سقف حجم الواجهة", function (r) { return r.gateBytes == null ? "—" : (r.gateBytes / 1000000).toFixed(1) + "M"; }],
-    ["تاربول الواجهة (بايت)", function (r) { return r.guiTar == null ? "—" : fmt(r.guiTar); }],
-    ["تاربول CLI (بايت)", function (r) { return r.cliTar == null ? "—" : fmt(r.cliTar); }],
-    ["مظفرة SHASUMS256", function (r) { return r.shasums ? '<span class="ok">✓</span>' : "—"; }],
-    ["حارس نشر fail-closed", function (r) { return r.guard ? '<span class="ok">✓</span>' : "—"; }],
-    ["النتيجة الموزونة الحالية", function (r, i) { return String(overall(i)); }]
+    ["SHASUMS256 + aur-guard", function (r) { return r.shasums ? '<span class="ok">✓</span>' : "—"; }],
+    ["النتيجة الإجمالية (من 100)", function (r, i) { return String(overall(i)); }]
   ];
 
   document.getElementById("rawbody").innerHTML = rows.map(function (row) {
-    return '<tr><th scope="row">' + row[0] + "</th>" + RAW.map(function (r, i) {
+    return "<tr><th scope=\"row\">" + wrapLatin(row[0]) + "</th>" + RAW.map(function (r, i) {
       var cls = i === selA ? " col-a" : i === selB ? " col-b" : "";
-      return '<td class="' + cls + '">' + row[1](r, i) + "</td>";
+      return '<td class="ltr' + cls + '">' + row[1](r, i) + "</td>";
     }).join("") + "</tr>";
   }).join("");
 }
@@ -1619,6 +1824,16 @@ document.querySelectorAll("#viewMode .pill").forEach(function (btn) {
   });
 });
 
+document.querySelectorAll("#sizeChartMode .pill").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    sizeChartMode = btn.dataset.smode;
+    document.querySelectorAll("#sizeChartMode .pill").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    });
+    drawSizeChart();
+  });
+});
+
 document.querySelectorAll("#weightPresets .pill").forEach(function (btn) {
   btn.addEventListener("click", function () {
     var p = PRESETS[btn.dataset.preset];
@@ -1651,7 +1866,6 @@ document.querySelectorAll("#eraFilters .pill").forEach(function (btn) {
   });
 });
 
-/* Theme Toggle */
 function syncTheme() {
   var cur = document.documentElement.getAttribute("data-theme") || "dark";
   document.getElementById("themeLbl").textContent = cur === "dark" ? "فاتح" : "داكن";
@@ -1667,7 +1881,6 @@ document.getElementById("themeBtn").addEventListener("click", function () {
   drawSizeChart();
 });
 
-/* Scroll progress */
 var progEl = document.getElementById("progbar");
 window.addEventListener("scroll", function () {
   var h = document.documentElement;
@@ -1675,7 +1888,6 @@ window.addEventListener("scroll", function () {
   progEl.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + "%";
 }, { passive: true });
 
-/* Init */
 syncTheme();
 renderSelects();
 renderWeights();
