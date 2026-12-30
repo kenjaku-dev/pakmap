@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512">
+  <defs>
+    <linearGradient id="pk-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#131b2e"/>
+      <stop offset="55%" stop-color="#0b101d"/>
+      <stop offset="100%" stop-color="#070a13"/>
+    </linearGradient>
+    <linearGradient id="pk-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3b4f78" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#22304c" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#151e33" stop-opacity="0.9"/>
+    </linearGradient>
+    <radialGradient id="pk-glow" cx="50%" cy="42%" r="48%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#4ade80" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0b101d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pk-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="50%" stop-color="#4ade80"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <linearGradient id="pk-left" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="55%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="pk-right" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#c4b5fd"/>
+      <stop offset="55%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="pk-spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#bbf7d0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Obsidian squircle container -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#pk-bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#pk-glow)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="none" stroke="url(#pk-rim)" stroke-width="1.5"/>
+
+  <!-- Subtle compass orbit ring -->
+  <circle cx="32" cy="32" r="22.5" fill="none" stroke="#334569" stroke-opacity="0.42" stroke-width="1" stroke-dasharray="3 3"/>
+
+  <!-- Top emerald facet (Local / Flatpak) -->
+  <path d="M32 10.5 L49.5 20.5 L42.4 24.6 L32 18.6 L21.6 24.6 L14.5 20.5 Z" fill="url(#pk-top)"/>
+
+  <!-- Left sapphire facet (Official Repos / libalpm) -->
+  <path d="M13.5 22.3 L20.8 26.5 L20.8 39.2 L31 45.1 L31 53.3 L13.5 43.2 Z" fill="url(#pk-left)"/>
+
+  <!-- Right violet facet (AUR / Extensions) -->
+  <path d="M50.5 22.3 L50.5 43.2 L33 53.3 L33 45.1 L43.2 39.2 L43.2 26.5 Z" fill="url(#pk-right)"/>
+
+  <!-- Central Arch-inspired map compass chevron -->
+  <path d="M32 23.2 L39.8 38.8 L34.8 36.2 L32 39.2 L29.2 36.2 L24.2 38.8 Z" fill="url(#pk-spark)"/>
+
+  <!-- Apex precision waypoint dot -->
+  <circle cx="32" cy="14.6" r="2.1" fill="#0b101d"/>
+</svg>

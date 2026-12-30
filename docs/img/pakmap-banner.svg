@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 500" width="1600" height="500">
+  <defs>
+    <linearGradient id="bn-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1323"/>
+      <stop offset="50%" stop-color="#090d18"/>
+      <stop offset="100%" stop-color="#0c1020"/>
+    </linearGradient>
+    <radialGradient id="bn-aurora-1" cx="18%" cy="30%" r="42%">
+      <stop offset="0%" stop-color="#4ade80" stop-opacity="0.18"/>
+      <stop offset="60%" stop-color="#38bdf8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#090d18" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bn-aurora-2" cx="84%" cy="68%" r="45%">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.20"/>
+      <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#090d18" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bn-border" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#2a3856" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.45"/>
+    </linearGradient>
+    <pattern id="bn-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1" fill="#334466" fill-opacity="0.28"/>
+    </pattern>
+
+    <!-- Logo gradients -->
+    <linearGradient id="lg-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141d32"/>
+      <stop offset="100%" stop-color="#070b14"/>
+    </linearGradient>
+    <linearGradient id="lg-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4a6394"/>
+      <stop offset="100%" stop-color="#1b2640"/>
+    </linearGradient>
+    <linearGradient id="lg-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <linearGradient id="lg-left" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="lg-right" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#c4b5fd"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="lg-spark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#bbf7d0"/>
+    </linearGradient>
+    <linearGradient id="bn-title-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="68%" stop-color="#e2e8f0"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="2" y="2" width="1596" height="496" rx="26" fill="url(#bn-bg)"/>
+  <rect x="2" y="2" width="1596" height="496" rx="26" fill="url(#bn-grid)"/>
+  <rect x="2" y="2" width="1596" height="496" rx="26" fill="url(#bn-aurora-1)"/>
+  <rect x="2" y="2" width="1596" height="496" rx="26" fill="url(#bn-aurora-2)"/>
+  <rect x="2.5" y="2.5" width="1595" height="495" rx="25.5" fill="none" stroke="url(#bn-border)" stroke-width="1.5"/>
+
+  <!-- Left: Emblem + Wordmark + Tagline + Pills -->
+  <g transform="translate(88, 92)">
+    <!-- Scaled 128x128 Logo Mark -->
+    <g transform="scale(2)">
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#lg-bg)"/>
+      <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="none" stroke="url(#lg-rim)" stroke-width="1.4"/>
+      <circle cx="32" cy="32" r="22.5" fill="none" stroke="#334569" stroke-opacity="0.42" stroke-width="1" stroke-dasharray="3 3"/>
+      <path d="M32 10.5 L49.5 20.5 L42.4 24.6 L32 18.6 L21.6 24.6 L14.5 20.5 Z" fill="url(#lg-top)"/>
+      <path d="M13.5 22.3 L20.8 26.5 L20.8 39.2 L31 45.1 L31 53.3 L13.5 43.2 Z" fill="url(#lg-left)"/>
+      <path d="M50.5 22.3 L50.5 43.2 L33 53.3 L33 45.1 L43.2 39.2 L43.2 26.5 Z" fill="url(#lg-right)"/>
+      <path d="M32 23.2 L39.8 38.8 L34.8 36.2 L32 39.2 L29.2 36.2 L24.2 38.8 Z" fill="url(#lg-spark)"/>
+      <circle cx="32" cy="14.6" r="2.1" fill="#0b101d"/>
+    </g>
+
+    <!-- Wordmark + Version pill -->
+    <text x="160" y="76" font-family="Inter, DejaVu Sans, system-ui, sans-serif" font-size="78" font-weight="800" letter-spacing="-2.5" fill="url(#bn-title-grad)">pakmap</text>
+
+    <g transform="translate(490, 26)">
+      <rect x="0" y="0" width="96" height="34" rx="17" fill="#0f2920" stroke="#4ade80" stroke-opacity="0.55" stroke-width="1.2"/>
+      <circle cx="18" cy="17" r="4.5" fill="#4ade80"/>
+      <text x="31" y="22.5" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="16" font-weight="700" fill="#4ade80">v2.3.0</text>
+    </g>
+
+    <text x="162" y="118" font-family="Inter, DejaVu Sans, system-ui, sans-serif" font-size="24" font-weight="500" fill="#9fb0ce">Native Zig Package Explorer for Arch Linux</text>
+
+    <!-- Subtitle line -->
+    <text x="4" y="190" font-family="Inter, DejaVu Sans, system-ui, sans-serif" font-size="21" font-weight="400" fill="#c7d5ec">One fast engine for <tspan fill="#7dd3fc" font-weight="600">Official Repos</tspan>, <tspan fill="#c4b5fd" font-weight="600">AUR</tspan>, <tspan fill="#6ee7b7" font-weight="600">Flatpak</tspan> &amp; <tspan fill="#f8fafc" font-weight="600">AppImage</tspan>.</text>
+
+    <!-- 4 capability pills -->
+    <g transform="translate(0, 232)">
+      <rect x="0" y="0" width="154" height="40" rx="10" fill="#131c30" stroke="#2a3a5c" stroke-width="1.2"/>
+      <circle cx="20" cy="20" r="4.5" fill="#f7a41d"/>
+      <text x="34" y="25" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="15" font-weight="600" fill="#e2e8f0">Zig 0.17.1</text>
+
+      <rect x="168" y="0" width="186" height="40" rx="10" fill="#131c30" stroke="#2a3a5c" stroke-width="1.2"/>
+      <circle cx="188" cy="20" r="4.5" fill="#38bdf8"/>
+      <text x="202" y="25" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="15" font-weight="600" fill="#e2e8f0">libvaxis TUI</text>
+
+      <rect x="368" y="0" width="212" height="40" rx="10" fill="#131c30" stroke="#2a3a5c" stroke-width="1.2"/>
+      <circle cx="388" cy="20" r="4.5" fill="#4ade80"/>
+      <text x="402" y="25" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="15" font-weight="600" fill="#e2e8f0">pure-zig-webui</text>
+
+      <rect x="594" y="0" width="148" height="40" rx="10" fill="#131c30" stroke="#2a3a5c" stroke-width="1.2"/>
+      <circle cx="614" cy="20" r="4.5" fill="#bb9af7"/>
+      <text x="628" y="25" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="15" font-weight="600" fill="#e2e8f0">~1.8 MB</text>
+    </g>
+  </g>
+
+  <!-- Right: Stylized Live Desktop + Terminal Preview Card -->
+  <g transform="translate(918, 66)">
+    <!-- Outer glass window -->
+    <rect x="0" y="0" width="596" height="368" rx="18" fill="#101625" stroke="#2d3e62" stroke-width="1.5"/>
+
+    <!-- Window titlebar -->
+    <rect x="0" y="0" width="596" height="42" rx="18" fill="#151d30"/>
+    <rect x="0" y="24" width="596" height="18" fill="#151d30"/>
+    <line x1="0" y1="42" x2="596" y2="42" stroke="#263452" stroke-width="1"/>
+    <circle cx="22" cy="21" r="5.5" fill="#f7768e"/>
+    <circle cx="40" cy="21" r="5.5" fill="#e0af68"/>
+    <circle cx="58" cy="21" r="5.5" fill="#4ade80"/>
+    <text x="86" y="26" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="13" fill="#9fb0ce">pakmap — Search · Updates · News · AppImages</text>
+
+    <!-- Search input mockup -->
+    <rect x="20" y="58" width="556" height="40" rx="10" fill="#192338" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.2"/>
+    <text x="38" y="83" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="16" fill="#f1f5f9">/ firefox</text>
+    <rect x="466" y="67" width="96" height="22" rx="6" fill="#111827" stroke="#2a3a5c" stroke-width="1"/>
+    <text x="480" y="82" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12" fill="#94a3b8">Ctrl+K</text>
+
+    <!-- Result Row 1 (Selected Repo) -->
+    <rect x="20" y="114" width="556" height="44" rx="10" fill="#162540" stroke="#7aa2f7" stroke-opacity="0.7" stroke-width="1.2"/>
+    <rect x="20" y="122" width="4" height="28" rx="2" fill="#7aa2f7"/>
+    <text x="36" y="141" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="15" font-weight="700" fill="#f8fafc">firefox</text>
+    <text x="160" y="141" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="13" fill="#94a3b8">140.0-1</text>
+    <rect x="242" y="125" width="60" height="22" rx="6" fill="#132945" stroke="#38bdf8" stroke-opacity="0.45"/>
+    <text x="252" y="140" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12" font-weight="700" fill="#7dd3fc">EXTRA</text>
+    <rect x="312" y="125" width="92" height="22" rx="11" fill="#0d291f" stroke="#4ade80" stroke-opacity="0.5"/>
+    <text x="323" y="140" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12" font-weight="700" fill="#4ade80">installed</text>
+    <text x="418" y="141" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" fill="#cbd5e1">Fast web browser</text>
+
+    <!-- Result Row 2 (AUR) -->
+    <rect x="20" y="168" width="556" height="44" rx="10" fill="#131b2d" stroke="#22304c" stroke-width="1"/>
+    <text x="36" y="195" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="15" font-weight="600" fill="#e2e8f0">firefox-bin</text>
+    <text x="160" y="195" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="13" fill="#94a3b8">140.0-1</text>
+    <rect x="242" y="179" width="46" height="22" rx="6" fill="#23193b" stroke="#bb9af7" stroke-opacity="0.45"/>
+    <text x="252" y="194" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12" font-weight="700" fill="#c4b5fd">AUR</text>
+    <text x="304" y="195" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" fill="#94a3b8">Prebuilt binary release</text>
+    <text x="518" y="195" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12" fill="#bb9af7">+421</text>
+
+    <!-- Result Row 3 (Flatpak) -->
+    <rect x="20" y="222" width="556" height="44" rx="10" fill="#131b2d" stroke="#22304c" stroke-width="1"/>
+    <text x="36" y="249" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="15" font-weight="600" fill="#e2e8f0">org.mozilla.firefox</text>
+    <rect x="242" y="233" width="76" height="22" rx="6" fill="#0d291f" stroke="#4ade80" stroke-opacity="0.45"/>
+    <text x="252" y="248" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="12" font-weight="700" fill="#6ee7b7">FLATPAK</text>
+    <text x="330" y="249" font-family="Inter, DejaVu Sans, sans-serif" font-size="13" fill="#94a3b8">Sandboxed desktop app</text>
+
+    <!-- Bottom telemetry strip -->
+    <line x1="20" y1="286" x2="576" y2="286" stroke="#22304c" stroke-width="1"/>
+    <g transform="translate(20, 302)">
+      <rect x="0" y="0" width="176" height="46" rx="10" fill="#141e33" stroke="#243352"/>
+      <text x="14" y="19" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="600" fill="#8f9db8">PARALLEL ENGINE</text>
+      <text x="14" y="37" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="14" font-weight="700" fill="#4ade80">Repo || AUR || FP</text>
+
+      <rect x="190" y="0" width="176" height="46" rx="10" fill="#141e33" stroke="#243352"/>
+      <text x="204" y="19" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="600" fill="#8f9db8">SHIPPED SIZE</text>
+      <text x="204" y="37" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="14" font-weight="700" fill="#7dd3fc">1.8 MB CLI &amp; GUI</text>
+
+      <rect x="380" y="0" width="176" height="46" rx="10" fill="#141e33" stroke="#243352"/>
+      <text x="394" y="19" font-family="Inter, DejaVu Sans, sans-serif" font-size="11" font-weight="600" fill="#8f9db8">THEMES (WCAG AA)</text>
+      <text x="394" y="37" font-family="JetBrains Mono, DejaVu Sans Mono, monospace" font-size="14" font-weight="700" fill="#c4b5fd">5 Synced Themes</text>
+    </g>
+  </g>
+</svg>

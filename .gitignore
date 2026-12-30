@@ -1,15 +1,19 @@
-/target
 .DS_Store
 *.log
-# AB: pnpm + GUI build noise
+# Zig build artifacts
+zig/.zig-cache/
+zig/zig-out/
+zig/zig-pkg/
+# GUI build & test output
 gui/node_modules/
 gui/dist/
 gui/test-results/
 gui/playwright-report/
-gui/src-tauri/target/
-gui/src-tauri/gen/
-# auto-sync local noise
+# Landing site
+pakmap-landing/node_modules/
+pakmap-landing/.next/
+pakmap-landing/out/
+# Local scratch/state
 .pakmap-auto-sync*
 *.pid
-# AUR publish wizard's captured public values (never commit local state)
 .env

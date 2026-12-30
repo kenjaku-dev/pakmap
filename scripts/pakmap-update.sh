@@ -228,7 +228,8 @@ CUR_GUI="$(installed_gui_version "$GUI_DEST")"
 if [[ $FROM_SOURCE -eq 1 ]]; then
   [[ -f "$REPO_ROOT/zig/build.zig" ]] || die "--from-source requires running from a pakmap repo checkout"
   command -v zig >/dev/null 2>&1 || die "zig not found in PATH"
-  src_ver="$(grep -m1 '^version = ' "$REPO_ROOT/Cargo.toml" 2>/dev/null | cut -d'"' -f2 || echo "unknown")"
+  src_ver="$(sed -n 's/^[[:space:]]*\.version = "\(.*\)",$/\1/p' "$REPO_ROOT/zig/build.zig.zon" 2>/dev/null | head -n 1 || true)"
+  src_ver="${src_ver:-unknown}"
 
   if [[ $CHECK_ONLY -eq 1 ]]; then
     log "mode         : from-source ($REPO_ROOT/zig)"

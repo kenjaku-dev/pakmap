@@ -20,22 +20,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      rust: ${{ steps.filter.outputs.rust }}
       zig: ${{ steps.filter.outputs.zig }}
-      landing: ${{ steps.filter.outputs.landing }}
       gui: ${{ steps.filter.outputs.gui }}
+      landing: ${{ steps.filter.outputs.landing }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
         id: filter
         with:
           filters: |
-            rust:
-              - 'src/**'
-              - 'tests/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - 'rustfmt.toml'
+            zig:
+              - 'zig/**'
+              - 'docs/settings.md'
               - 'Makefile'
               - 'install.sh'
               - 'scripts/**'
@@ -43,18 +39,6 @@ jobs:
               - 'gui/desktop/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/release.yml'
-            zig:
-              - 'zig/**'
-              - 'docs/settings.md'
-              - 'tests/snapshots/tui/**'
-              - 'Makefile'
-              - 'scripts/**'
-              - '.github/workflows/ci.yml'
-              - '.github/workflows/release.yml'
-            landing:
-              - 'pakmap-landing/**'
-              - '.github/workflows/ci.yml'
-              - '.github/workflows/pages.yml'
             gui:
               - 'gui/**'
               - 'zig/src/gui/**'
@@ -62,113 +46,52 @@ jobs:
               - 'zig/build.zig'
               - 'zig/build.zig.zon'
               - '.github/workflows/ci.yml'
-
-  rust:
-    name: Rust (fmt · clippy · test)
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    container: archlinux:latest
-    timeout-minutes: 30
-    env:
-      CARGO_INCREMENTAL: "0"
-    steps:
-      - name: Trust workspace in container
-        run: |
-          pacman-key --init
-          pacman-key --populate archlinux
-          pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel rust git pkgconf pacman appstream desktop-file-utils
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git config --global --add safe.directory '*'
-
-      - uses: actions/checkout@v4
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: '. -> target'
-
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
-
-      - name: Unit tests (lib, offline)
-        env:
-          PAKMAP_SKIP_LIVE: "1"
-        run: cargo test --locked --lib 2>&1 | tee /tmp/unit-lib.log
-
-      - name: Unit tests (snapshot, offline)
-        env:
-          PAKMAP_SKIP_LIVE: "1"
-        run: cargo test --locked --test aur_nan --test tui_snapshot 2>&1 | tee /tmp/unit-snap.log
-
-      - name: Hermetic gates (install.sh · desktop metadata)
-        env:
-          PAKMAP_SKIP_LIVE: "1"
-        run: cargo test --locked --test install_script --test desktop_metadata 2>&1 | tee /tmp/unit-hermetic.log
-
-      - name: freedesktop metadata validation
-        run: |
-          # The .desktop name is intentionally historic (non-rDNS); renaming it
-          # would orphan installed launchers/icons. Downgrade only that warning.
-          appstreamcli validate --no-net --override cid-desktopapp-is-not-rdns=info gui/desktop/pakmap-gui.metainfo.xml
-          desktop-file-validate gui/desktop/pakmap-gui.desktop
-
-      - name: Report failing tests
-        if: always()
-        run: |
-          for f in /tmp/unit-lib.log /tmp/unit-snap.log /tmp/unit-hermetic.log; do
-            [ -f "$f" ] || continue
-            fails=$(grep -E '^test .+ FAILED$' "$f" || true)
-            if [ -n "$fails" ]; then
-              echo "$fails" | head -n 20 | sed 's/^/::error::FAILED: /'
-            fi
-            panics=$(grep -m5 'panicked at' "$f" || true)
-            if [ -n "$panics" ]; then
-              echo "$panics" | sed 's/^/::error::/'
-            fi
-          done
-          exit 0
-
-      - name: Sync pacman DB + integration tests
-        run: |
-          pacman -Sy --noconfirm
-          cargo test --locked --test integration_search --test chaos_shims
-
-      - name: Release binary (size check)
-        run: |
-          cargo build --release --locked
-          ls -lh target/release/pakmap
+            landing:
+              - 'pakmap-landing/**'
+              - 'zig/build.zig.zon'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/pages.yml'
 
   zig:
-    name: Zig (fmt · test · ReleaseSmall)
+    name: Zig (fmt · test · RPC · ReleaseSmall · metadata)
     needs: changes
     if: needs.changes.outputs.zig == 'true'
     runs-on: ubuntu-latest
     container: archlinux:latest
     timeout-minutes: 20
     steps:
-      - name: Install Zig toolchain
+      - name: Install Zig & validation toolchain
         run: |
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed zig base-devel git pkgconf pacman pcre2
+          pacman -S --noconfirm --needed zig base-devel git pkgconf pacman pcre2 python appstream desktop-file-utils
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@v4
 
+      - name: Version sync & freedesktop metadata
+        run: |
+          bash scripts/version-sync.sh
+          appstreamcli validate --no-net --override cid-desktopapp-is-not-rdns=info gui/desktop/pakmap-gui.metainfo.xml
+          desktop-file-validate gui/desktop/pakmap-gui.desktop
+
       - name: Format check
         run: cd zig && zig fmt --check .
 
-      - name: Unit tests & 12 TUI golden snapshots (offline)
+      - name: Unit tests (offline)
         env:
           PAKMAP_SKIP_LIVE: "1"
         run: cd zig && zig build test --summary all
+
+      - name: Build & 23-command RPC parity
+        env:
+          PAKMAP_SKIP_LIVE: "1"
+        run: |
+          cd zig
+          zig build
+          python3 tests/parity/phase7_rpc.py
 
       - name: ReleaseSmall binary & version smoke
         run: |
@@ -178,7 +101,7 @@ jobs:
           ./zig-out/bin/pakmap-zig --version
 
   gui:
-    name: GUI (frontend · E2E · pure-zig-webui smoke)
+    name: GUI (frontend · E2E/axe · pure-zig-webui smoke)
     needs: changes
     if: needs.changes.outputs.gui == 'true'
     runs-on: ubuntu-latest
@@ -190,7 +113,6 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --noconfirm
-          # chromium drives both Playwright E2E and the pure-zig-webui headless boot smoke.
           pacman -S --noconfirm --needed base-devel zig pcre2 git pkgconf pacman nodejs npm chromium ttf-dejavu
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory '*'
@@ -225,7 +147,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playw-${{ runner.os }}-${{ hashFiles('gui/pnpm-lock.yaml') }}
 
-      - name: E2E battery (59 specs + axe scans, mock gateway)
+      - name: E2E battery (64 specs + axe scans, mock gateway)
         run: |
           pnpm --dir gui exec playwright install chromium
           pnpm --dir gui exec playwright test
@@ -238,7 +160,7 @@ jobs:
           PAKMAP_SKIP_LIVE=1 PAKMAP_GUI_SMOKE_MS=15000 ./zig/zig-out/bin/pakmap-gui
 
   landing:
-    name: Landing (lint · typecheck · build)
+    name: Landing (sync-version · lint · typecheck · build)
     needs: changes
     if: needs.changes.outputs.landing == 'true'
     runs-on: ubuntu-latest
@@ -273,28 +195,22 @@ jobs:
 
   ci-ok:
     name: CI OK
-    needs: [changes, rust, zig, gui, landing]
+    needs: [changes, zig, gui, landing]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require relevant jobs to succeed
         run: |
-          rust="${{ needs.changes.outputs.rust }}"
           zig="${{ needs.changes.outputs.zig }}"
           gui="${{ needs.changes.outputs.gui }}"
           landing="${{ needs.changes.outputs.landing }}"
-          rust_result="${{ needs.rust.result }}"
           zig_result="${{ needs.zig.result }}"
           gui_result="${{ needs.gui.result }}"
           landing_result="${{ needs.landing.result }}"
-          echo "rust=$rust ($rust_result) zig=$zig ($zig_result) gui=$gui ($gui_result) landing=$landing ($landing_result)"
+          echo "zig=$zig ($zig_result) gui=$gui ($gui_result) landing=$landing ($landing_result)"
 
           fail=0
-          if [ "$rust" = "true" ] && [ "$rust_result" != "success" ]; then
-            echo "::error::Rust CI failed or was cancelled"
-            fail=1
-          fi
           if [ "$zig" = "true" ] && [ "$zig_result" != "success" ]; then
             echo "::error::Zig CI failed or was cancelled"
             fail=1
@@ -307,7 +223,7 @@ jobs:
             echo "::error::Landing CI failed or was cancelled"
             fail=1
           fi
-          if [ "$rust" != "true" ] && [ "$zig" != "true" ] && [ "$gui" != "true" ] && [ "$landing" != "true" ]; then
+          if [ "$zig" != "true" ] && [ "$gui" != "true" ] && [ "$landing" != "true" ]; then
             echo "No tracked paths changed — OK"
           fi
           exit "$fail"

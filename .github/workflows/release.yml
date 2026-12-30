@@ -17,16 +17,14 @@ jobs:
     name: Build · test · publish
     runs-on: ubuntu-latest
     container: archlinux:latest
-    timeout-minutes: 55
-    env:
-      CARGO_INCREMENTAL: "0"
+    timeout-minutes: 30
     steps:
       - name: Install toolchain
         run: |
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --noconfirm
-          pacman -S --noconfirm --needed base-devel rust zig pcre2 git pkgconf pacman nodejs appstream desktop-file-utils
+          pacman -S --noconfirm --needed base-devel zig pcre2 git pkgconf pacman python nodejs appstream desktop-file-utils
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory '*'
 
@@ -34,49 +32,28 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: '. -> target'
-
       - name: Verify
         run: |
-          cargo fmt --all -- --check
-          cargo clippy --all-targets --locked -- -D warnings
-          # Full offline battery (same shape as ci.yml, minus the live search
-          # test which runs below after the DB sync). The release tag is the
-          # last gate — a broken installer or metadata must fail HERE.
-          PAKMAP_SKIP_LIVE=1 cargo test --locked --lib
-          PAKMAP_SKIP_LIVE=1 cargo test --locked --test aur_nan --test tui_snapshot
-          PAKMAP_SKIP_LIVE=1 cargo test --locked --test install_script --test desktop_metadata
-          # GUI-crate tests live in the GUI toolchain step below: they link
-          # against webkit2gtk, which is installed there, not in Verify.
           appstreamcli validate --no-net --override cid-desktopapp-is-not-rdns=info gui/desktop/pakmap-gui.metainfo.xml
           desktop-file-validate gui/desktop/pakmap-gui.desktop
           bash scripts/version-sync.sh
-          (cd zig && zig fmt --check . && PAKMAP_SKIP_LIVE=1 zig build test --summary all)
-          pacman -Sy --noconfirm
-          cargo test --locked --test integration_search
+          (cd zig && zig fmt --check . && PAKMAP_SKIP_LIVE=1 zig build test --summary all && zig build && PAKMAP_SKIP_LIVE=1 python3 tests/parity/phase7_rpc.py)
 
-      - name: Build release binary (Zig native CLI/TUI/RPC)
+      - name: Build release binary (Zig native CLI + libvaxis TUI + RPC)
         id: build
         run: |
           (cd zig && zig build -Doptimize=ReleaseSmall -Dcpu=baseline)
-          VERSION="$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)"
+          VERSION="$(sed -n 's/^[[:space:]]*\.version = "\(.*\)",$/\1/p' zig/build.zig.zon | head -n 1)"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           STAGE="${RUNNER_TEMP}/pakmap-dist"
           mkdir -p "$STAGE"
           cp zig/zig-out/bin/pakmap-zig "$STAGE/pakmap"
-          # v2.0.0: generate completions & man page from the native Zig binary
-          # so shipped assets stay 100% in sync with the CLI spec.
           "$STAGE/pakmap" --generate-completions bash > "$STAGE/pakmap.bash"
           "$STAGE/pakmap" --generate-completions zsh  > "$STAGE/_pakmap"
           "$STAGE/pakmap" --generate-completions fish > "$STAGE/pakmap.fish"
           "$STAGE/pakmap" --generate-man              > "$STAGE/pakmap.1"
           strip "$STAGE/pakmap" || true
-          LICENSE=LICENSE
-          test -f LICENSE || LICENSE=README.md
-          cp "$LICENSE" "$STAGE/"
+          cp LICENSE "$STAGE/"
           cp README.md "$STAGE/"
           tar -C "$STAGE" -czf "${RUNNER_TEMP}/pakmap-${VERSION}-x86_64-linux.tar.gz" .
           bash scripts/check-release-assets.sh "${RUNNER_TEMP}/pakmap-${VERSION}-x86_64-linux.tar.gz"
@@ -90,15 +67,13 @@ jobs:
           path: ${{ steps.build.outputs.artifact }}
           if-no-files-found: error
 
-      # Self-contained JS toolchain (node22 + pure-JS pnpm) for building gui/dist/
-      # before embedding into the pure-zig-webui pakmap-gui binary.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Install pnpm (pure JS via npm)
         run: |
-          PKG_MGR="$(node -e "process.stdout.write(require('./gui/package.json').packageManager || 'pnpm@10')")"
+          PKG_MGR="$(node -e "process.stdout.write(require('./gui/package.json').packageManager || 'pnpm@12')")"
           npm install -g "$PKG_MGR"
           pnpm --version
 
@@ -117,7 +92,6 @@ jobs:
             echo "::error::pakmap-gui is $SIZE bytes — above the 4.0M ceiling ($LIMIT)."
             exit 1
           fi
-          # Headless boot smoke with Chromium: proves embedded gui/dist/ loads and issues get_config_flags IPC.
           pacman -S --noconfirm --needed chromium ttf-dejavu
           PAKMAP_SKIP_LIVE=1 PAKMAP_GUI_SMOKE_MS=15000 PAKMAP_GUI_FPBUDGET_MS=8000 ./zig/zig-out/bin/pakmap-gui
           VERSION="${{ steps.build.outputs.version }}"
@@ -151,7 +125,7 @@ jobs:
           path: ${{ steps.guibuild.outputs.artifact }}
           if-no-files-found: error
 
-      - name: SHASUMS256.txt (install.sh verifies downloads against this)
+      - name: SHASUMS256.txt (install.sh & pakmap-update verify against this)
         id: shasums
         run: |
           cd "${RUNNER_TEMP}"

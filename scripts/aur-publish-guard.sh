@@ -82,9 +82,8 @@ done
 # 6 — optional live check of the tarball the PKGBUILD will resolve to
 if [[ $NETWORK -eq 1 ]]; then
   command -v curl >/dev/null 2>&1 || die "--network needs curl"
-  REPO_URL="$(awk '/^repository *= */ { sub(/^[^"]*"/, ""); sub(/".*$/, ""); print; exit }' \
-    Cargo.toml)"
-  [[ -n $REPO_URL ]] || die "could not read the repository URL from Cargo.toml"
+  REPO_URL="$(sed -n 's/^url="\([^"]*\)"$/\1/p' "$ROOT/packaging/aur/pakmap/PKGBUILD" | head -n 1)"
+  [[ -n $REPO_URL ]] || die "could not read repository URL from packaging/aur/pakmap/PKGBUILD"
   URL="$REPO_URL/archive/refs/tags/$TAG.tar.gz"
   TMPF="$(mktemp "${TMPDIR:-/tmp}/pakmap-guard-src.XXXXXX")"
   trap 'rm -f "$TMPF"' EXIT
