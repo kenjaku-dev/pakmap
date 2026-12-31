@@ -72,7 +72,7 @@ export function EmptyState({
           <button
             type="button"
             onClick={actions.onBrowseInstalled}
-            className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-all hover:border-accent/60 hover:bg-card-muted"
+            className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-colors hover:border-accent/60 hover:bg-card-muted"
           >
             <PackageCheck size={16} aria-hidden="true" className="text-accent" />
             <span className="text-xs font-semibold text-foreground">Installed</span>
@@ -81,7 +81,7 @@ export function EmptyState({
           <button
             type="button"
             onClick={actions.onBrowseOrphans}
-            className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-all hover:border-destructive/60 hover:bg-card-muted"
+            className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-colors hover:border-destructive/60 hover:bg-card-muted"
           >
             <Trash2 size={16} aria-hidden="true" className="text-destructive" />
             <span className="text-xs font-semibold text-foreground">Orphans</span>
@@ -90,7 +90,7 @@ export function EmptyState({
           <button
             type="button"
             onClick={actions.onOpenUpdates}
-            className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-all hover:border-accent-secondary/60 hover:bg-card-muted"
+            className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-colors hover:border-accent-secondary/60 hover:bg-card-muted"
           >
             <ArrowUpCircle size={16} aria-hidden="true" className="text-accent-secondary" />
             <span className="text-xs font-semibold text-foreground">Updates</span>
@@ -99,7 +99,7 @@ export function EmptyState({
           <button
             type="button"
             onClick={actions.onOpenSettings}
-            className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-all hover:border-accent-tertiary/60 hover:bg-card-muted"
+            className="flex cursor-pointer flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5 shadow-xs transition-colors hover:border-accent-tertiary/60 hover:bg-card-muted"
           >
             <Settings size={16} aria-hidden="true" className="text-accent-tertiary" />
             <span className="text-xs font-semibold text-foreground">Settings</span>

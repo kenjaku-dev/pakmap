@@ -239,6 +239,28 @@ pub fn checkAurUpdates(
     client: *http.Client,
     cfg: aur.AurConfig,
 ) !AurUpdateReport {
+    if (cfg.skip_live) {
+        return checkAurUpdatesForForeigns(allocator, io, client, &.{}, cfg);
+    }
+    var foreign = foreignPackages(allocator, io) catch {
+        return checkAurUpdatesForForeigns(allocator, io, client, &.{}, cfg);
+    };
+    defer {
+        for (foreign.items) |*f| f.deinit(allocator);
+        foreign.deinit(allocator);
+    }
+    return checkAurUpdatesForForeigns(allocator, io, client, foreign.items, cfg);
+}
+
+/// Fail-open AUR updates check over an already-collected foreign package list
+/// (avoids opening libalpm + decompressing sync DBs a second time).
+pub fn checkAurUpdatesForForeigns(
+    allocator: std.mem.Allocator,
+    io: Io,
+    client: *http.Client,
+    foreign: []const ForeignPkg,
+    cfg: aur.AurConfig,
+) !AurUpdateReport {
     const now_ns = Io.Clock.real.now(io).nanoseconds;
     const now_epoch: ?u64 = if (now_ns >= 0) @intCast(@divFloor(now_ns, std.time.ns_per_s)) else null;
 
@@ -249,20 +271,13 @@ pub fn checkAurUpdates(
     };
     errdefer report.deinit(allocator);
 
-    if (cfg.skip_live) return report;
-
-    var foreign = foreignPackages(allocator, io) catch return report;
-    defer {
-        for (foreign.items) |*f| f.deinit(allocator);
-        foreign.deinit(allocator);
-    }
-    if (foreign.items.len == 0) return report;
+    if (cfg.skip_live or foreign.len == 0) return report;
 
     const batch_size: usize = 50;
     var offset: usize = 0;
-    while (offset < foreign.items.len) : (offset += batch_size) {
-        const end = @min(offset + batch_size, foreign.items.len);
-        const chunk = foreign.items[offset..end];
+    while (offset < foreign.len) : (offset += batch_size) {
+        const end = @min(offset + batch_size, foreign.len);
+        const chunk = foreign[offset..end];
 
         const url = try buildAurInfoUrl(allocator, cfg.rpc_url, chunk);
         defer allocator.free(url);

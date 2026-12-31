@@ -42,9 +42,9 @@ export const ResultRow = memo(function ResultRow({
       aria-selected={selected}
       onClick={handleClick}
       className={
-        "row-in row-contain group flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-1.5 transition-colors " +
+        "group flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-1.5 transition-colors " +
         (selected
-          ? "border-accent-secondary/80 bg-accent-secondary-soft shadow-xs"
+          ? "border-accent-secondary/80 bg-accent-secondary-soft"
           : "border-transparent hover:border-border-subtle hover:bg-card")
       }
       title={pkg.description ?? pkg.name}

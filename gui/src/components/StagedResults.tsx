@@ -19,9 +19,9 @@ const LEG_META: Record<LegStage, { title: string; tone: string }> = {
   flatpak: { title: "Flatpak", tone: "text-accent" },
 };
 
-const VIRTUAL_THRESHOLD = 80;
+const VIRTUAL_THRESHOLD = 40;
 const ROW_STRIDE_PX = 38;
-const OVERSCAN_ROWS = 12;
+const OVERSCAN_ROWS = 10;
 
 interface StagedResultsProps {
   state: SearchState;
@@ -183,7 +183,7 @@ export function StagedResults({
 
         return (
           <section key={leg} aria-label={`${LEG_META[leg].title} results`} className="mb-2">
-            <header className="sticky top-0 z-[1] flex items-center gap-2 border-b border-border-subtle bg-background/95 px-1 py-1.5 backdrop-blur-xs">
+            <header className="sticky top-0 z-[1] flex items-center gap-2 border-b border-border-subtle bg-background px-1 py-1.5">
               <button
                 type="button"
                 aria-expanded={!isCollapsed}

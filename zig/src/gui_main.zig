@@ -9,6 +9,39 @@ const gui_opts = @import("gui_build_options");
 const host = if (gui_opts.use_webkit) @import("gui/webkit_host.zig") else @import("gui/host.zig");
 const backend_label = if (gui_opts.use_webkit) "WebKit2GTK 4.1" else "pure-zig-webui";
 
+/// Custom lock-free stderr logger for `pakmap-gui`.
+/// Avoids `std.log.defaultLog` -> `std.Io.Threaded.global_single_threaded`, which
+/// holds a raw pointer to glibc's `char **environ` that GTK3/WebKit2GTK mutate via
+/// `setenv()`/`unsetenv()`, otherwise causing SIGSEGV on the first background log call.
+pub const std_options: std.Options = .{
+    .logFn = guiLogFn,
+};
+
+fn writeStderr(msg: []const u8) void {
+    var off: usize = 0;
+    while (off < msg.len) {
+        const rc = linux.write(linux.STDERR_FILENO, msg.ptr + off, msg.len - off);
+        const e = linux.errno(rc);
+        if (e == .INTR) continue;
+        if (e != .SUCCESS) break;
+        off += rc;
+    }
+}
+
+pub fn guiLogFn(
+    comptime level: std.log.Level,
+    comptime scope: @EnumLiteral(),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    var buf: [1024]u8 = undefined;
+    const prefix = comptime level.asText() ++ (if (scope == .default) ": " else "(" ++ @tagName(scope) ++ "): ");
+    const msg = std.fmt.bufPrint(&buf, prefix ++ format ++ "\n", args) catch blk: {
+        break :blk std.fmt.bufPrint(&buf, prefix ++ "(log message truncated)\n", .{}) catch return;
+    };
+    writeStderr(msg);
+}
+
 fn writeStdout(msg: []const u8) void {
     var off: usize = 0;
     while (off < msg.len) {
@@ -56,6 +89,15 @@ pub fn main(init: std.process.Init) !void {
             cli_cfg = arg["--config=".len..];
             continue;
         }
+    }
+
+    // Eagerly prime `std.Io.Threaded.global_single_threaded` BEFORE GTK/WebKit2GTK
+    // can call setenv()/unsetenv() on glibc's `char **environ`, so even an unexpected
+    // panic or std.debug path never dereferences a mutated environ pointer.
+    {
+        var prime_buf: [16]u8 = undefined;
+        _ = std.debug.lockStderr(&prime_buf);
+        std.debug.unlockStderr();
     }
 
     // GTK3/GLib/WebKit2GTK mutate glibc's `char **environ` via setenv()/unsetenv(),

@@ -45,7 +45,7 @@ declare global {
   interface Window {
     webui?: WebUiBridge;
     webkit?: WebKitNamespace;
-    __PAKMAP_REPLY__?: (id: number, rawJson: string) => void;
+    __PAKMAP_REPLY__?: (id: number, rawOrEnvelope: unknown) => void;
     __PAKMAP_PUSH__?: (eventName: string, payload: unknown) => void;
     __PAKMAP_BOOT__?: Partial<BootSnapshot>;
   }
@@ -86,16 +86,31 @@ const maintenanceListeners = new Set<(note: string) => void>();
 let nextWebKitReqId = 1;
 const pendingWebKitReplies = new Map<
   number,
-  { resolve: (raw: string) => void; reject: (err: unknown) => void }
+  {
+    resolve: (rawOrEnvelope: unknown) => void;
+    reject: (err: unknown) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }
 >();
+
+const MAX_EARLY_BUFFER_KEYS = 8;
+
+function trimEarlyMap<V>(map: Map<number, V>): void {
+  while (map.size > MAX_EARLY_BUFFER_KEYS) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
 
 function installPushDispatcher(): void {
   if (typeof window === "undefined") return;
-  window.__PAKMAP_REPLY__ = (id: number, rawJson: string) => {
+  window.__PAKMAP_REPLY__ = (id: number, rawOrEnvelope: unknown) => {
     const entry = pendingWebKitReplies.get(id);
     if (!entry) return;
+    clearTimeout(entry.timer);
     pendingWebKitReplies.delete(id);
-    entry.resolve(rawJson);
+    entry.resolve(rawOrEnvelope);
   };
   window.__PAKMAP_PUSH__ = (eventName: string, payload: unknown) => {
     if (eventName === "search_stage" && payload && typeof payload === "object") {
@@ -108,6 +123,7 @@ function installPushDispatcher(): void {
         const buf = earlySearchEvents.get(ev.generation) ?? [];
         buf.push(ev);
         earlySearchEvents.set(ev.generation, buf);
+        trimEarlyMap(earlySearchEvents);
       }
       return;
     }
@@ -122,6 +138,7 @@ function installPushDispatcher(): void {
         const buf = earlyOpMessages.get(msg.op_id) ?? [];
         buf.push(msg);
         earlyOpMessages.set(msg.op_id, buf);
+        trimEarlyMap(earlyOpMessages);
       }
       return;
     }
@@ -182,30 +199,54 @@ async function waitForBridge(timeoutMs = 8000): Promise<ResolvedBridge> {
   });
 }
 
+const RPC_TIMEOUT_MS = 60_000;
+
 async function rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   const bridge = await waitForBridge();
-  let raw: string;
+  let rawOrEnv: unknown;
   if (bridge.kind === "webkit") {
     const id = nextWebKitReqId++;
-    raw = await new Promise<string>((resolve, reject) => {
-      pendingWebKitReplies.set(id, { resolve, reject });
+    rawOrEnv = await new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingWebKitReplies.delete(id);
+        reject(
+          normalizeGuiError({
+            code: "rpc_timeout",
+            message: `Zig backend did not reply to ${method} within ${RPC_TIMEOUT_MS / 1000}s`,
+            hint: "Check connectivity or retry the action",
+          }),
+        );
+      }, RPC_TIMEOUT_MS);
+      pendingWebKitReplies.set(id, { resolve, reject, timer });
       try {
         bridge.handler.postMessage(JSON.stringify({ id, method, params }));
       } catch (e) {
+        clearTimeout(timer);
         pendingWebKitReplies.delete(id);
         reject(e);
       }
     });
   } else {
-    raw = await bridge.webui.call("pakmap_rpc", JSON.stringify({ method, params }));
+    rawOrEnv = await bridge.webui.call("pakmap_rpc", JSON.stringify({ method, params }));
   }
+
   let env: RpcEnvelope<T>;
-  try {
-    env = JSON.parse(raw) as RpcEnvelope<T>;
-  } catch (e) {
+  if (typeof rawOrEnv === "string") {
+    try {
+      env = JSON.parse(rawOrEnv) as RpcEnvelope<T>;
+    } catch (e) {
+      throw normalizeGuiError({
+        code: "invalid_rpc_reply",
+        message: `Malformed response from Zig backend for ${method}: ${String(e)}`,
+        hint: null,
+      });
+    }
+  } else if (rawOrEnv && typeof rawOrEnv === "object" && "ok" in rawOrEnv) {
+    env = rawOrEnv as RpcEnvelope<T>;
+  } else {
     throw normalizeGuiError({
       code: "invalid_rpc_reply",
-      message: `Malformed response from Zig backend for ${method}: ${String(e)}`,
+      message: `Unexpected reply shape from Zig backend for ${method}`,
       hint: null,
     });
   }

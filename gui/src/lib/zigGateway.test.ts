@@ -125,15 +125,16 @@ describe("zigGateway (pure-zig-webui bridge)", () => {
     });
   });
 
-  it("supports native WebKit2GTK messageHandlers + __PAKMAP_REPLY__ bridge", async () => {
+  it("supports native WebKit2GTK messageHandlers + direct object __PAKMAP_REPLY__ bridge", async () => {
     delete window.webui;
     const postMessage = vi.fn((payload: string) => {
       const parsed = JSON.parse(payload) as { id: number; method: string };
       expect(parsed.method).toBe("get_config_flags");
-      window.__PAKMAP_REPLY__?.(
-        parsed.id,
-        JSON.stringify({ ok: true, result: { readonly: true, flatpak_enabled: false } }),
-      );
+      // Direct JS object fast path (zero double JSON.parse)
+      window.__PAKMAP_REPLY__?.(parsed.id, {
+        ok: true,
+        result: { readonly: true, flatpak_enabled: false },
+      });
     });
     window.webkit = { messageHandlers: { pakmap_rpc: { postMessage } } };
     try {

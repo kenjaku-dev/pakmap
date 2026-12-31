@@ -53,8 +53,6 @@ pub const GuiState = struct {
     cached_cfg: ?config.Config = null,
     cached_cfg_at_ns: i128 = 0,
     alpm_index: alpm_index_mod.AlpmIndex,
-    http_mutex: Io.Mutex = .init,
-    http_client: http.Client,
     cache: cache_mod.GuiCache,
     ops_state: ops.OpsState,
 
@@ -85,7 +83,6 @@ pub const GuiState = struct {
             .environ_map = environ_map,
             .maintenance_note = note,
             .alpm_index = alpm_index_mod.AlpmIndex.init(allocator, io),
-            .http_client = .{ .allocator = allocator, .io = io },
             .cache = cache_mod.GuiCache.init(allocator, io),
             .ops_state = ops.OpsState.init(allocator, io),
         };
@@ -94,7 +91,6 @@ pub const GuiState = struct {
     pub fn deinit(self: *GuiState) void {
         self.ops_state.deinit();
         self.cache.deinit();
-        self.http_client.deinit();
         self.alpm_index.deinit();
         if (self.cached_cfg) |*c| c.deinit(self.allocator);
         if (self.cli_cfg) |c| self.allocator.free(c);
@@ -531,14 +527,14 @@ const ParallelLegCtx = struct {
             .repo => self.state.alpm_index.searchRepo(a, self.query, self.limit, self.use_rx, false) catch
                 (repo_search.searchRepo(a, self.io, self.query, self.limit, self.use_rx, false) catch .empty),
             .aur => blk: {
+                var http_client: http.Client = .{ .allocator = a, .io = self.io };
+                defer http_client.deinit();
                 const aur_cfg: aur_search.AurConfig = .{
                     .rpc_url = self.cfg.aurRpcUrl(),
                     .timeout_secs = @max(self.cfg.search.timeout_secs, 1),
                     .skip_live = self.state.skipLive(),
                 };
-                self.state.http_mutex.lockUncancelable(self.io);
-                defer self.state.http_mutex.unlock(self.io);
-                break :blk aur_search.searchAur(a, self.io, &self.state.http_client, self.query, self.aur_by, self.limit, self.use_rx, aur_cfg) catch .empty;
+                break :blk aur_search.searchAur(a, self.io, &http_client, self.query, self.aur_by, self.limit, self.use_rx, aur_cfg) catch .empty;
             },
             .flatpak => sources.searchFlatpakWithConfig(a, self.io, self.query, self.limit, self.use_rx, self.cfg, self.state.environ_map) catch .empty,
         };
@@ -834,17 +830,29 @@ pub fn dispatch(
         if (state.cache.getPkgInfo(allocator, name)) |cached_json| {
             return cached_json;
         }
+        // Fast localdb + in-memory syncdb path first (zero HTTP client allocation or blocking).
+        if (orphans_mod.packageDetails(allocator, state.io, name) catch null) |local_pkg_val| {
+            var local_pkg = local_pkg_val;
+            defer local_pkg.deinit(allocator);
+            const ok_json = try makeOkJson(allocator, local_pkg);
+            state.cache.putPkgInfo(name, ok_json);
+            return ok_json;
+        }
+        if (state.alpm_index.findExactSync(allocator, name) catch null) |sync_pkg_val| {
+            var sync_pkg = sync_pkg_val;
+            defer sync_pkg.deinit(allocator);
+            const ok_json = try makeOkJson(allocator, sync_pkg);
+            state.cache.putPkgInfo(name, ok_json);
+            return ok_json;
+        }
+        var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
+        defer http_client.deinit();
         const aur_cfg: aur_search.AurConfig = .{
             .rpc_url = cfg.aurRpcUrl(),
             .timeout_secs = @max(cfg.search.timeout_secs, 1),
             .skip_live = state.skipLive(),
         };
-        const resolved_pkg = blk: {
-            state.http_mutex.lockUncancelable(state.io);
-            defer state.http_mutex.unlock(state.io);
-            break :blk info_mod.resolveInfo(allocator, state.io, &state.http_client, name, aur_cfg, cfg, state.environ_map);
-        };
-        if (resolved_pkg) |pkg_val| {
+        if (info_mod.resolveInfo(allocator, state.io, &http_client, name, aur_cfg, cfg, state.environ_map)) |pkg_val| {
             var pkg = pkg_val;
             defer pkg.deinit(allocator);
             const ok_json = try makeOkJson(allocator, pkg);
@@ -872,109 +880,79 @@ pub fn dispatch(
             .skip_live = state.skipLive(),
         };
 
-        // Run Repo updates, AUR updates, and Orphans listing concurrently in parallel threads.
-        const RepoTask = struct {
-            allocator: std.mem.Allocator,
-            io: Io,
-            list: std.ArrayList(updates_mod.PkgUpdate) = .empty,
-            err_msg: ?[]u8 = null,
-            fn run(self: *@This()) void {
-                if (updates_mod.checkRepoUpdates(self.allocator, self.io)) |r_val| {
-                    self.list = r_val;
-                } else |e| {
-                    self.err_msg = std.fmt.allocPrint(self.allocator, "repository update check failed: {s}", .{@errorName(e)}) catch null;
-                }
-            }
-        };
-        const AurTask = struct {
-            allocator: std.mem.Allocator,
-            io: Io,
-            state: *GuiState,
-            aur_cfg: aur_search.AurConfig,
-            list: std.ArrayList(updates_mod.PkgUpdate) = .empty,
-            err_msg: ?[]u8 = null,
-            fn run(self: *@This()) void {
-                const aur_res = blk: {
-                    self.state.http_mutex.lockUncancelable(self.io);
-                    defer self.state.http_mutex.unlock(self.io);
-                    break :blk updates_mod.checkAurUpdates(self.allocator, self.io, &self.state.http_client, self.aur_cfg);
-                };
-                if (aur_res) |a_val| {
-                    var rep = a_val;
-                    defer rep.deinit(self.allocator);
-                    self.state.aur_checked_at.store(epochNowSecs(self.io), .release);
-                    for (rep.updates.items) |u| {
-                        const dup_u: updates_mod.PkgUpdate = .{
-                            .name = self.allocator.dupe(u8, u.name) catch continue,
-                            .old_version = self.allocator.dupe(u8, u.old_version) catch continue,
-                            .new_version = self.allocator.dupe(u8, u.new_version) catch continue,
-                            .repo = self.allocator.dupe(u8, u.repo) catch continue,
-                            .out_of_date = u.out_of_date,
-                        };
-                        self.list.append(self.allocator, dup_u) catch {};
-                    }
-                } else |e| {
-                    self.err_msg = std.fmt.allocPrint(self.allocator, "AUR update check failed: {s}", .{@errorName(e)}) catch null;
-                }
-            }
-        };
-        const OrphanTask = struct {
-            allocator: std.mem.Allocator,
-            io: Io,
-            list: std.ArrayList(model.Package) = .empty,
-            fn run(self: *@This()) void {
-                self.list = orphans_mod.listOrphans(self.allocator, self.io) catch .empty;
-            }
-        };
-
-        var repo_task: RepoTask = .{ .allocator = allocator, .io = state.io };
-        var aur_task: AurTask = .{ .allocator = allocator, .io = state.io, .state = state, .aur_cfg = aur_cfg };
-        var orph_task: OrphanTask = .{ .allocator = allocator, .io = state.io };
-
+        // Single-pass ALPM open: gathers repo updates, orphans, AND foreign packages in one shot
+        // (eliminating 3 redundant libalpm opens & syncdb decompressions).
+        var snap_opt: ?alpm_index_mod.AlpmSnapshot = null;
+        var repo_err: ?[]u8 = null;
         defer {
-            updates_mod.deinitUpdates(allocator, &repo_task.list);
-            if (repo_task.err_msg) |e| allocator.free(e);
-            updates_mod.deinitUpdates(allocator, &aur_task.list);
-            if (aur_task.err_msg) |e| allocator.free(e);
-            model.deinitPackages(allocator, &orph_task.list);
+            if (snap_opt) |*s| s.deinit(allocator);
+            if (repo_err) |e| allocator.free(e);
         }
 
-        const aur_th = std.Thread.spawn(.{}, AurTask.run, .{&aur_task}) catch null;
-        const orph_th = std.Thread.spawn(.{}, OrphanTask.run, .{&orph_task}) catch null;
-        repo_task.run();
-        if (aur_th) |th| th.join() else aur_task.run();
-        if (orph_th) |th| th.join() else orph_task.run();
+        if (alpm_index_mod.collectAlpmSnapshot(allocator, state.io)) |s| {
+            snap_opt = s;
+        } else |e| {
+            repo_err = std.fmt.allocPrint(allocator, "repository update check failed: {s}", .{@errorName(e)}) catch null;
+        }
 
-        var orph_names: std.ArrayList([]const u8) = .empty;
-        defer orph_names.deinit(allocator);
-        for (orph_task.list.items) |p| try orph_names.append(allocator, p.name);
+        var aur_list: std.ArrayList(updates_mod.PkgUpdate) = .empty;
+        var aur_err: ?[]u8 = null;
+        defer {
+            updates_mod.deinitUpdates(allocator, &aur_list);
+            if (aur_err) |e| allocator.free(e);
+        }
+
+        const foreign_slice: []const updates_mod.ForeignPkg = if (snap_opt) |*s| s.foreign_pkgs.items else &.{};
+        var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
+        defer http_client.deinit();
+        if (updates_mod.checkAurUpdatesForForeigns(allocator, state.io, &http_client, foreign_slice, aur_cfg)) |a_val| {
+            var rep = a_val;
+            defer rep.deinit(allocator);
+            state.aur_checked_at.store(epochNowSecs(state.io), .release);
+            if (rep.aur_err) |ae| {
+                aur_err = try allocator.dupe(u8, ae);
+            }
+            for (rep.updates.items) |u| {
+                const dup_u: updates_mod.PkgUpdate = .{
+                    .name = allocator.dupe(u8, u.name) catch continue,
+                    .old_version = allocator.dupe(u8, u.old_version) catch continue,
+                    .new_version = allocator.dupe(u8, u.new_version) catch continue,
+                    .repo = allocator.dupe(u8, u.repo) catch continue,
+                    .out_of_date = u.out_of_date,
+                };
+                aur_list.append(allocator, dup_u) catch {};
+            }
+        } else |e| {
+            aur_err = std.fmt.allocPrint(allocator, "AUR update check failed: {s}", .{@errorName(e)}) catch null;
+        }
+
+        const repo_items: []const updates_mod.PkgUpdate = if (snap_opt) |*s| s.repo_updates.items else &.{};
+        const orph_items: []const []u8 = if (snap_opt) |*s| s.orphan_names.items else &.{};
 
         const ok_json = try makeOkJson(allocator, .{
-            .repo = repo_task.list.items,
-            .aur = aur_task.list.items,
-            .repo_err = repo_task.err_msg,
-            .aur_err = aur_task.err_msg,
-            .orphans = orph_names.items,
+            .repo = repo_items,
+            .aur = aur_list.items,
+            .repo_err = repo_err,
+            .aur_err = aur_err,
+            .orphans = orph_items,
         });
-        if (repo_task.err_msg == null and aur_task.err_msg == null) {
+        if (repo_err == null and aur_err == null) {
             state.cache.putUpdates(ok_json);
         }
         return ok_json;
     }
 
     if (std.mem.eql(u8, method, "get_news")) {
-        var items: std.ArrayList(news_mod.NewsItem) = blk: {
-            state.http_mutex.lockUncancelable(state.io);
-            defer state.http_mutex.unlock(state.io);
-            break :blk news_mod.fetchArchNews(
-                allocator,
-                state.io,
-                &state.http_client,
-                cfg.behavior.news_enabled,
-                cfg.search.timeout_secs,
-                state.skipLive(),
-            ) catch .empty;
-        };
+        var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
+        defer http_client.deinit();
+        var items: std.ArrayList(news_mod.NewsItem) = news_mod.fetchArchNews(
+            allocator,
+            state.io,
+            &http_client,
+            cfg.behavior.news_enabled,
+            cfg.search.timeout_secs,
+            state.skipLive(),
+        ) catch .empty;
         defer news_mod.deinitNews(allocator, &items);
         return makeOkJson(allocator, items.items);
     }
@@ -988,13 +966,25 @@ pub fn dispatch(
             .timeout_secs = @max(cfg.search.timeout_secs, 1),
             .skip_live = state.skipLive(),
         };
-        var st = stats_mod.gatherLocalStats(allocator, state.io, cfg.behavior.cache_dir, state.environ_map) catch stats_mod.SysStats{};
-        const aur_rep = blk: {
-            state.http_mutex.lockUncancelable(state.io);
-            defer state.http_mutex.unlock(state.io);
-            break :blk updates_mod.checkAurUpdates(allocator, state.io, &state.http_client, aur_cfg);
-        };
-        if (aur_rep) |rep_val| {
+        var st = stats_mod.SysStats{};
+        var snap_opt: ?alpm_index_mod.AlpmSnapshot = alpm_index_mod.collectAlpmSnapshot(allocator, state.io) catch null;
+        defer if (snap_opt) |*s| s.deinit(allocator);
+        if (snap_opt) |*s| {
+            st.explicit = s.explicit;
+            st.dependencies = s.dependencies;
+            st.orphans = s.orphan_names.items.len;
+            st.updates_repo = s.repo_updates.items.len;
+        }
+        st.cache_pacman_bytes = state.alpm_index.pacmanCacheBytesCached();
+        if (diff_mod.cacheBase(allocator, cfg.behavior.cache_dir, state.environ_map)) |base_cache| {
+            defer allocator.free(base_cache);
+            st.cache_pakmap_bytes = stats_mod.dirSizeRecursive(allocator, state.io, base_cache, 0);
+        } else |_| {}
+
+        const foreign_slice: []const updates_mod.ForeignPkg = if (snap_opt) |*s| s.foreign_pkgs.items else &.{};
+        var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
+        defer http_client.deinit();
+        if (updates_mod.checkAurUpdatesForForeigns(allocator, state.io, &http_client, foreign_slice, aur_cfg)) |rep_val| {
             var rep = rep_val;
             defer rep.deinit(allocator);
             st.updates_aur = rep.updates.items.len;

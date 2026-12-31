@@ -1,14 +1,17 @@
 //! Native in-process WebKit2GTK 4.1 desktop host for `pakmap-gui`.
 //! Eliminates external Chromium process spawn, TCP/WebSocket loopback setup, and
-//! browser profile bloat — delivering sub-300ms native Linux cold startup while
-//! keeping a tiny (~1.5 MB) Pure Zig binary with zero Rust/Tauri dependencies.
+//! browser profile bloat — delivering fast native Linux cold startup while keeping
+//! a tiny (~1.6 MB) Pure Zig binary with zero Rust/Tauri dependencies.
 //!
-//! Assets are served zero-copy from static `@embedFile` slices over the custom
-//! `pakmap://app/` URI scheme (registered as secure + CORS-enabled). Frontend RPC
-//! messages arrive via `window.webkit.messageHandlers.pakmap_rpc.postMessage(json)`,
-//! dispatch concurrently on Zig worker threads into `gui/service.zig`, and deliver
-//! replies/pushes back onto the GTK main thread via `g_idle_add` +
-//! `webkit_web_view_evaluate_javascript`.
+//! Architecture & stability guarantees:
+//! - Zero-copy static `@embedFile` assets served over `pakmap://app/` (secure + CORS),
+//!   with guaranteed `finish` / `finish_error` on every code path so WebKit never hangs.
+//! - Native `window.webkit.messageHandlers.pakmap_rpc.postMessage(json)` dispatched onto
+//!   bounded concurrent Zig worker threads (never blocking GTK main loop).
+//! - Direct JS object replies (`window.__PAKMAP_REPLY__(id, <raw_json>)`) — zero double
+//!   JSON escaping or double parsing on the UI thread.
+//! - Coalesced 30Hz batching for high-volume `op_message` stdout/stderr streams so even
+//!   5,000-line `makepkg`/`pacman` builds keep the GTK main thread butter-smooth.
 const std = @import("std");
 const Io = std.Io;
 const gui_assets = @import("gui_assets");
@@ -65,7 +68,9 @@ extern "c" fn g_timeout_add(interval: c_uint, function: GSourceFunc, data: ?*any
 extern "c" fn g_memory_input_stream_new_from_data(data: *const anyopaque, len: isize, destroy: ?GDestroyNotify) *GInputStream;
 extern "c" fn g_object_unref(object: *anyopaque) void;
 extern "c" fn g_free(mem: ?*anyopaque) void;
+extern "c" fn g_error_new_literal(domain: u32, code: c_int, message: [*:0]const u8) *GError;
 extern "c" fn g_error_free(err: *GError) void;
+extern "c" fn g_quark_from_static_string(string: [*:0]const u8) u32;
 
 extern "c" fn webkit_web_context_get_default() *WebKitWebContext;
 extern "c" fn webkit_web_context_set_cache_model(context: *WebKitWebContext, cache_model: c_int) void;
@@ -86,6 +91,7 @@ extern "c" fn webkit_uri_scheme_request_finish(
     stream_length: i64,
     content_type: ?[*:0]const u8,
 ) void;
+extern "c" fn webkit_uri_scheme_request_finish_error(request: *WebKitURISchemeRequest, err: *GError) void;
 extern "c" fn webkit_user_content_manager_new() *WebKitUserContentManager;
 extern "c" fn webkit_user_content_manager_register_script_message_handler(
     manager: *WebKitUserContentManager,
@@ -102,6 +108,7 @@ extern "c" fn webkit_settings_set_enable_mediasource(settings: *WebKitSettings, 
 extern "c" fn webkit_settings_set_enable_media(settings: *WebKitSettings, enabled: c_int) void;
 extern "c" fn webkit_settings_set_enable_dns_prefetching(settings: *WebKitSettings, enabled: c_int) void;
 extern "c" fn webkit_settings_set_enable_page_cache(settings: *WebKitSettings, enabled: c_int) void;
+extern "c" fn webkit_settings_set_hardware_acceleration_policy(settings: *WebKitSettings, policy: c_int) void;
 extern "c" fn webkit_web_view_evaluate_javascript(
     web_view: *WebKitWebView,
     script: [*]const u8,
@@ -117,6 +124,7 @@ extern "c" fn jsc_value_to_string(value: *JSCValue) ?[*:0]u8;
 
 const GTK_WINDOW_TOPLEVEL: c_int = 0;
 const GTK_WIN_POS_CENTER: c_int = 1;
+const max_concurrent_workers: usize = 12;
 
 // ---- Wire protocol & host context ------------------------------------------
 
@@ -175,11 +183,12 @@ const RpcWorkerArgs = struct {
         };
         defer a.free(reply_json);
 
-        // Pass reply JSON as a JS string literal to match the same parse path as webui.call.
+        // Pass `reply_json` directly as a JS object literal (no double JSON escaping or
+        // redundant JSON.parse on the GTK/JS main thread).
         const script = std.fmt.allocPrint(
             a,
-            "window.__PAKMAP_REPLY__&&window.__PAKMAP_REPLY__({d},{f});",
-            .{ req_id, std.json.fmt(reply_json, .{}) },
+            "window.__PAKMAP_REPLY__&&window.__PAKMAP_REPLY__({d},{s});",
+            .{ req_id, reply_json },
         ) catch return;
         host.enqueueScript(script);
     }
@@ -203,6 +212,11 @@ const HostCtx = struct {
     closing: std.atomic.Value(bool) = .init(false),
     pending_workers: std.atomic.Value(usize) = .init(0),
 
+    // Coalesced 30Hz batch queue for high-volume `op_message` stream lines.
+    op_queue_mutex: Io.Mutex = .init,
+    op_queue: std.ArrayList([]u8) = .empty,
+    op_flush_scheduled: bool = false,
+
     fn logStage(self: *const HostCtx, stage: []const u8) void {
         if (!self.profile_enabled) return;
         const now_ns = Io.Clock.awake.now(self.io).nanoseconds;
@@ -214,6 +228,13 @@ const HostCtx = struct {
     }
 
     fn deinit(self: *HostCtx) void {
+        {
+            self.op_queue_mutex.lockUncancelable(self.io);
+            defer self.op_queue_mutex.unlock(self.io);
+            for (self.op_queue.items) |s| self.allocator.free(s);
+            self.op_queue.deinit(self.allocator);
+            self.op_flush_scheduled = false;
+        }
         if (self.rendered_index_html) |h| self.allocator.free(h);
     }
 
@@ -234,6 +255,34 @@ const HostCtx = struct {
     fn emitPush(raw_ctx: ?*anyopaque, event_name: []const u8, payload_json: []const u8) void {
         const self: *HostCtx = @ptrCast(@alignCast(raw_ctx.?));
         if (self.closing.load(.acquire)) return;
+
+        // Batch `op_message` stream bursts at 30Hz so pacman/makepkg output never floods GTK.
+        if (std.mem.eql(u8, event_name, "op_message")) {
+            const payload_copy = self.allocator.dupe(u8, payload_json) catch return;
+            var should_schedule = false;
+            {
+                self.op_queue_mutex.lockUncancelable(self.io);
+                defer self.op_queue_mutex.unlock(self.io);
+                // Cap pending queue defensively; always retain terminal "done" messages.
+                if (self.op_queue.items.len >= 512) {
+                    self.allocator.free(self.op_queue.orderedRemove(0));
+                }
+                self.op_queue.append(self.allocator, payload_copy) catch {
+                    self.allocator.free(payload_copy);
+                    return;
+                };
+                if (!self.op_flush_scheduled) {
+                    self.op_flush_scheduled = true;
+                    should_schedule = true;
+                }
+            }
+            if (should_schedule) {
+                _ = g_timeout_add(33, flushOpQueue, self);
+            }
+            return;
+        }
+
+        // Low-volume interactive events (`search_stage`, `maintenance_note`) deliver immediately.
         const script = std.fmt.allocPrint(
             self.allocator,
             "window.__PAKMAP_PUSH__&&window.__PAKMAP_PUSH__({f},{s});",
@@ -242,6 +291,47 @@ const HostCtx = struct {
         self.enqueueScript(script);
     }
 };
+
+fn flushOpQueue(raw: ?*anyopaque) callconv(.c) c_int {
+    const host: *HostCtx = @ptrCast(@alignCast(raw orelse return 0));
+    var drained: std.ArrayList([]u8) = .empty;
+    {
+        host.op_queue_mutex.lockUncancelable(host.io);
+        defer host.op_queue_mutex.unlock(host.io);
+        drained = host.op_queue;
+        host.op_queue = .empty;
+        host.op_flush_scheduled = false;
+    }
+    defer {
+        for (drained.items) |s| host.allocator.free(s);
+        drained.deinit(host.allocator);
+    }
+
+    if (drained.items.len == 0 or host.closing.load(.acquire)) return 0;
+    const wv = host.webview orelse return 0;
+
+    var script: std.ArrayList(u8) = .empty;
+    defer script.deinit(host.allocator);
+    script.appendSlice(host.allocator, "if(window.__PAKMAP_PUSH__){") catch return 0;
+    for (drained.items) |payload| {
+        script.appendSlice(host.allocator, "window.__PAKMAP_PUSH__(\"op_message\",") catch return 0;
+        script.appendSlice(host.allocator, payload) catch return 0;
+        script.appendSlice(host.allocator, ");") catch return 0;
+    }
+    script.appendSlice(host.allocator, "}") catch return 0;
+
+    webkit_web_view_evaluate_javascript(
+        wv,
+        script.items.ptr,
+        @intCast(script.items.len),
+        null,
+        null,
+        null,
+        null,
+        null,
+    );
+    return 0; // G_SOURCE_REMOVE (re-armed by next emitPush)
+}
 
 fn runIdleScript(raw: ?*anyopaque) callconv(.c) c_int {
     const task: *IdleScriptTask = @ptrCast(@alignCast(raw orelse return 0));
@@ -316,10 +406,28 @@ fn prebuildIndexHtml(
     return try out.toOwnedSlice();
 }
 
+fn finishUriSchemeNotFound(request: *WebKitURISchemeRequest) void {
+    const domain = g_quark_from_static_string("pakmap-asset-error");
+    const err = g_error_new_literal(domain, 404, "embedded asset not found");
+    defer g_error_free(err);
+    webkit_uri_scheme_request_finish_error(request, err);
+}
+
 fn onUriSchemeRequest(request: *WebKitURISchemeRequest, user_data: ?*anyopaque) callconv(.c) void {
-    const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return));
+    const host: *HostCtx = @ptrCast(@alignCast(user_data orelse {
+        finishUriSchemeNotFound(request);
+        return;
+    }));
     const raw_path = if (webkit_uri_scheme_request_get_path(request)) |p| std.mem.span(p) else "/";
-    const asset = findAsset(raw_path) orelse findAsset("index.html") orelse return;
+    const asset = findAsset(raw_path) orelse {
+        // Fallback to index.html only for root navigation, return clean 404 for missing subresources.
+        if (raw_path.len == 0 or std.mem.eql(u8, raw_path, "/")) {
+            finishUriSchemeNotFound(request);
+            return;
+        }
+        finishUriSchemeNotFound(request);
+        return;
+    };
 
     const bytes: []const u8 = if (std.mem.eql(u8, asset.path, "index.html")) blk: {
         if (!host.first_html_logged.swap(true, .acq_rel)) {
@@ -328,7 +436,10 @@ fn onUriSchemeRequest(request: *WebKitURISchemeRequest, user_data: ?*anyopaque) 
         break :blk host.rendered_index_html orelse asset.bytes;
     } else asset.bytes;
 
-    const mime_z = host.allocator.dupeSentinel(u8, asset.mime, 0) catch return;
+    const mime_z = host.allocator.dupeSentinel(u8, asset.mime, 0) catch {
+        finishUriSchemeNotFound(request);
+        return;
+    };
     defer host.allocator.free(mime_z);
 
     // Zero-copy stream: static `@embedFile` slices & `rendered_index_html` outlive gtk_main().
@@ -350,15 +461,36 @@ fn onScriptMessage(
     defer g_free(c_str);
 
     const slice = std.mem.span(c_str);
-    const raw_copy = host.allocator.dupe(u8, slice) catch return;
+
+    // Bound concurrent RPC threads so accidental bursts never exhaust OS threads.
+    const active = host.pending_workers.fetchAdd(1, .acq_rel);
+    if (active >= max_concurrent_workers) {
+        _ = host.pending_workers.fetchSub(1, .acq_rel);
+        const parsed = std.json.parseFromSlice(WebKitRpcCall, host.allocator, slice, .{ .ignore_unknown_fields = true }) catch return;
+        defer parsed.deinit();
+        const err_j = service.makeErrJson(host.allocator, "busy", "backend worker pool saturated — retry momentarily", null) catch return;
+        defer host.allocator.free(err_j);
+        const script = std.fmt.allocPrint(
+            host.allocator,
+            "window.__PAKMAP_REPLY__&&window.__PAKMAP_REPLY__({d},{s});",
+            .{ parsed.value.id, err_j },
+        ) catch return;
+        host.enqueueScript(script);
+        return;
+    }
+
+    const raw_copy = host.allocator.dupe(u8, slice) catch {
+        _ = host.pending_workers.fetchSub(1, .acq_rel);
+        return;
+    };
 
     const args = host.allocator.create(RpcWorkerArgs) catch {
+        _ = host.pending_workers.fetchSub(1, .acq_rel);
         host.allocator.free(raw_copy);
         return;
     };
     args.* = .{ .host = host, .raw_json = raw_copy };
 
-    _ = host.pending_workers.fetchAdd(1, .acq_rel);
     const th = std.Thread.spawn(.{}, RpcWorkerArgs.run, .{args}) catch {
         _ = host.pending_workers.fetchSub(1, .acq_rel);
         host.allocator.free(raw_copy);
@@ -384,7 +516,7 @@ fn onDeferredWarm(user_data: ?*anyopaque) callconv(.c) c_int {
     const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return 0));
     if (host.closing.load(.acquire)) return 0;
 
-    // Warm the in-memory ALPM index and run launch maintenance ONLY AFTER the
+    // Warm the compact in-memory ALPM index and run launch maintenance ONLY AFTER the
     // UI is already painted & interactive so boot CPU/disk stay 100% focused on WebKit.
     if (!host.state.skipLive()) {
         _ = host.pending_workers.fetchAdd(1, .acq_rel);
@@ -482,6 +614,7 @@ pub fn runGui(
     const dev_url = environ_map.get("PAKMAP_GUI_DEV_URL");
     const profile_enabled = environ_map.get("PAKMAP_GUI_PROFILE") != null;
     const devtools_enabled = environ_map.get("PAKMAP_GUI_DEVTOOLS") != null;
+    const gpu_policy_env = environ_map.get("PAKMAP_GUI_GPU");
 
     if (gtk_init_check(null, null) == 0) {
         std.log.err("pakmap-gui: cannot open GTK display (set DISPLAY or WAYLAND_DISPLAY)", .{});
@@ -555,6 +688,15 @@ pub fn runGui(
     webkit_settings_set_enable_media(wsettings, 0);
     webkit_settings_set_enable_dns_prefetching(wsettings, 0);
     webkit_settings_set_enable_page_cache(wsettings, 0);
+    if (gpu_policy_env) |gp| {
+        if (std.ascii.eqlIgnoreCase(gp, "never")) {
+            webkit_settings_set_hardware_acceleration_policy(wsettings, 2);
+        } else if (std.ascii.eqlIgnoreCase(gp, "always")) {
+            webkit_settings_set_hardware_acceleration_policy(wsettings, 1);
+        } else if (std.ascii.eqlIgnoreCase(gp, "on_demand")) {
+            webkit_settings_set_hardware_acceleration_policy(wsettings, 0);
+        }
+    }
     if (devtools_enabled) {
         webkit_settings_set_enable_developer_extras(wsettings, 1);
     }

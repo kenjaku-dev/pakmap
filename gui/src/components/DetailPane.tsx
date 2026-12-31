@@ -202,15 +202,20 @@ export function DetailPane({
     setNameCopied(false);
     if (!selection.pkg.installed) return; // remote rows carry their metadata
     let live = true;
-    getPackageInfo(selection.pkg.name)
-      .then((dto) => {
-        if (live) setFull(dto);
-      })
-      .catch((e) => {
-        if (live) setInfoError(normalizeGuiError(e).message);
-      });
+    // Debounce slightly so holding ArrowDown across many installed rows never
+    // floods the Zig backend with dozens of superseded `package_info` RPCs.
+    const timer = window.setTimeout(() => {
+      getPackageInfo(selection.pkg.name)
+        .then((dto) => {
+          if (live) setFull(dto);
+        })
+        .catch((e) => {
+          if (live) setInfoError(normalizeGuiError(e).message);
+        });
+    }, 110);
     return () => {
       live = false;
+      window.clearTimeout(timer);
     };
   }, [selection.pkg.name, selection.pkg.installed]);
 
@@ -230,7 +235,7 @@ export function DetailPane({
       tabIndex={-1}
       className="drawer-in h-full overflow-y-auto overscroll-contain border-l border-border bg-card outline-none scroll-sticky-pad"
     >
-      <header className="sticky top-0 z-[2] flex items-start justify-between gap-2 border-b border-border bg-card/95 px-4 py-3 backdrop-blur-xs">
+      <header className="sticky top-0 z-[2] flex items-start justify-between gap-2 border-b border-border bg-card px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <h2 className="truncate font-mono text-sm font-semibold text-foreground">

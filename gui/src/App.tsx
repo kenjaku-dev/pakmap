@@ -7,7 +7,6 @@ import {
   Suspense,
   lazy,
   useCallback,
-  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -39,12 +38,10 @@ import {
   invalidateScreenCache,
   pushRecentSearch,
   readRecentSearches,
-  setCached,
 } from "./lib/screenCache";
 import {
   getConfigFlags,
   getMaintenanceNote,
-  getUpdates,
   mainWindowReady,
   onMaintenanceNote,
   onTrayCheckUpdates,
@@ -109,7 +106,6 @@ function ScreenFallback() {
 export default function App() {
   const isDesktop = useIsDesktop();
   const search = useSearch();
-  const deferredSearchState = useDeferredValue(search.state);
   const ops = useOps();
   const theme = useTheme();
 
@@ -209,22 +205,14 @@ export default function App() {
       void mainWindowReady().catch(() => {});
     }
 
-    // Warm lazy chunks & background update count during idle time (off critical boot path).
+    // Warm lazy JS chunks during idle time ONLY (no automatic ALPM/AUR network
+    // storm on startup — Updates loads cleanly on demand with SWR caching).
     const preload = () => {
       void loadUpdatesScreen();
       void loadNewsScreen();
       void loadAppImageScreen();
       void loadSettingsScreen();
       void loadCommandPalette();
-      if (import.meta.env.MODE !== "test") {
-        void getUpdates(false)
-          .then((u) => {
-            if (!live) return;
-            setCached("updates", u);
-            setUpdatesBadge(u.repo.length + u.aur.length);
-          })
-          .catch(() => {});
-      }
     };
     const idleId =
       typeof window.requestIdleCallback === "function"
@@ -768,7 +756,7 @@ export default function App() {
               aria-label="Search results"
             >
               <StagedResults
-                state={deferredSearchState}
+                state={search.state}
                 sort={sort}
                 collapsed={collapsed}
                 onToggleCollapse={toggleCollapse}
