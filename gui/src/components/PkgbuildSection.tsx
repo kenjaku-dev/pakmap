@@ -7,8 +7,8 @@
 // which cannot alter the reviewed bytes (lossless invariant, unit-tested).
 // Cache-first: mounting only reads the local clone; fetching is an explicit
 // user action backed by a bounded, cancellable-by-timeout clone/pull.
-import { Copy, ExternalLink, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, Copy, ExternalLink, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { highlightPkgbuild, PKG_TOKEN_CLASS, type PkgToken } from "../lib/pkgbuildHighlight";
 import { getPkgbuild, normalizeGuiError, openExternal } from "../lib/ipc";
 import type { PkgbuildResult } from "../types";
@@ -41,13 +41,30 @@ export function PkgbuildSection({ name }: { name: string }) {
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
   const [fetchFailed, setFetchFailed] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  // Track the currently displayed package name & unmount status so a slow AUR
+  // fetch for package A can NEVER overwrite package B's PKGBUILD review (trust invariant).
+  const activeNameRef = useRef(name);
+  const mountedRef = useRef(true);
+  activeNameRef.current = name;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     // Offline cache read on every AUR selection (per contract: no auto-fetch).
     let live = true;
+    setRes(null);
     setLoading(true);
+    setFetching(false);
     setFetchFailed(false);
+    setCopied(false);
     setErr(null);
     getPkgbuild(name, null)
       .then((r) => {
@@ -68,18 +85,30 @@ export function PkgbuildSection({ name }: { name: string }) {
   }, [name]);
 
   const fetchNow = () => {
+    const reqName = name;
     setFetching(true);
     setErr(null);
-    getPkgbuild(name, true)
+    getPkgbuild(reqName, true)
       .then((r) => {
+        if (!mountedRef.current || activeNameRef.current !== reqName) return;
         setRes(r);
         setFetchFailed(!r.fetch_ok);
         setFetching(false);
       })
       .catch((e) => {
+        if (!mountedRef.current || activeNameRef.current !== reqName) return;
         setErr(normalizeGuiError(e).message);
         setFetching(false);
       });
+  };
+
+  const copyContent = () => {
+    if (content === null) return;
+    void navigator.clipboard?.writeText(content).catch(() => {});
+    setCopied(true);
+    window.setTimeout(() => {
+      if (mountedRef.current) setCopied(false);
+    }, 1800);
   };
 
   const busy = loading || fetching;
@@ -142,7 +171,14 @@ export function PkgbuildSection({ name }: { name: string }) {
       <div className="mt-2 flex flex-wrap gap-2">
         <button
           type="button"
-          onClick={() => void openExternal(`https://aur.archlinux.org/packages/${name}`, name)}
+          onClick={() =>
+            void openExternal(
+              `https://aur.archlinux.org/packages/${encodeURIComponent(name)}`,
+              name,
+            ).catch((e) => {
+              if (mountedRef.current) setErr(normalizeGuiError(e).message);
+            })
+          }
           className="flex cursor-pointer items-center gap-1 rounded border border-border px-2 py-1 text-nano transition-colors hover:bg-card-muted"
         >
           <ExternalLink size={12} aria-hidden="true" />
@@ -151,21 +187,25 @@ export function PkgbuildSection({ name }: { name: string }) {
         {content !== null && (
           <button
             type="button"
-            onClick={() => void navigator.clipboard.writeText(content)}
+            onClick={copyContent}
             className="flex cursor-pointer items-center gap-1 rounded border border-border px-2 py-1 text-nano transition-colors hover:bg-card-muted"
           >
-            <Copy size={12} aria-hidden="true" />
-            Copy PKGBUILD
+            {copied ? (
+              <Check size={12} aria-hidden="true" className="text-accent" />
+            ) : (
+              <Copy size={12} aria-hidden="true" />
+            )}
+            {copied ? "Copied" : "Copy PKGBUILD"}
           </button>
         )}
-        {content === null && !busy && (
+        {!busy && (
           <button
             type="button"
             onClick={fetchNow}
             className="flex cursor-pointer items-center gap-1 rounded border border-border px-2 py-1 text-nano transition-colors hover:bg-card-muted"
           >
             <RefreshCw size={12} aria-hidden="true" />
-            Fetch from AUR
+            {content === null ? "Fetch from AUR" : "Refresh PKGBUILD"}
           </button>
         )}
       </div>

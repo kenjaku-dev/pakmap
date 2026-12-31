@@ -24,6 +24,8 @@ export function ModalDialog({
   useEffect(() => {
     const el = panel.current;
     if (el === null) return;
+    const prevFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const first =
       el.querySelector<HTMLElement>('[data-autofocus]') ??
       el.querySelector<HTMLElement>(FOCUSABLE) ??
@@ -53,7 +55,12 @@ export function ModalDialog({
     };
 
     el.addEventListener("keydown", onKey);
-    return () => el.removeEventListener("keydown", onKey);
+    return () => {
+      el.removeEventListener("keydown", onKey);
+      if (prevFocus !== null && prevFocus.isConnected) {
+        prevFocus.focus({ preventScroll: true });
+      }
+    };
   }, [onClose]);
 
   return (

@@ -16,6 +16,7 @@ export function NewsScreen() {
   const initialNews = USE_SWR ? getCached("news") : null;
   const [items, setItems] = useState<NewsItemDto[] | null>(() => initialNews?.value ?? null);
   const [error, setError] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
 
   useEffect(() => {
@@ -71,6 +72,22 @@ export function NewsScreen() {
     <div className="mx-auto h-full max-w-3xl overflow-y-auto px-4 py-4">
       <h2 className="text-base font-semibold tracking-tight">Arch news</h2>
 
+      {openError !== null && (
+        <div
+          role="alert"
+          className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive-soft px-3 py-2 text-xs text-destructive"
+        >
+          <span>{openError}</span>
+          <button
+            type="button"
+            onClick={() => setOpenError(null)}
+            className="cursor-pointer rounded px-1.5 py-0.5 text-2xs hover:bg-card-muted"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {interventions.length > 0 && (
         <div
           role="alert"
@@ -124,7 +141,11 @@ export function NewsScreen() {
                     type="button"
                     disabled={!canOpen}
                     aria-label={`Open news item in browser: ${item.title}`}
-                    onClick={() => void openExternal(item.link, item.title)}
+                    onClick={() =>
+                      void Promise.resolve(openExternal(item.link, item.title))
+                        .then(() => setOpenError(null))
+                        .catch((e) => setOpenError(normalizeGuiError(e).message))
+                    }
                     className="shrink-0 cursor-pointer rounded-md border border-border px-2.5 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-card-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                   >
                     Open

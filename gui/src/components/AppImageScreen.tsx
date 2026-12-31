@@ -1,7 +1,7 @@
 // AppImageScreen — local AppImage desktop integration (v0.12.0).
 // No catalog, no AppImage execution: the backend reads metadata with
 // unsquashfs and tracks every file it writes so removal is exact.
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   getAppImageEntries,
   integrateAppImage,
@@ -13,15 +13,18 @@ import { getCached, setCached } from "../lib/screenCache";
 import type { AppImageEntry, GuiError } from "../types";
 import { ConfirmDialog, type ConfirmSpec } from "./ConfirmDialog";
 import { ErrorCard } from "./ErrorCard";
+import { QuickHint } from "./states";
 
 const USE_SWR = import.meta.env.MODE !== "test";
+const SHA256_RE = /^[0-9a-fA-F]{64}$/;
 
-export function AppImageScreen() {
+export function AppImageScreen({ readonly = false }: { readonly?: boolean } = {}) {
   const initialEntries = USE_SWR ? getCached("appimages") : null;
   const [entries, setEntries] = useState<AppImageEntry[] | null>(() => initialEntries?.value ?? null);
   const [error, setError] = useState<GuiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const mountedRef = useRef(true);
 
   const [path, setPath] = useState("");
   const [localName, setLocalName] = useState("");
@@ -31,13 +34,23 @@ export function AppImageScreen() {
   const [allowUnverified, setAllowUnverified] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<AppImageEntry | null>(null);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   function reload(): Promise<void> {
     return getAppImageEntries()
       .then((list) => {
+        if (!mountedRef.current) return;
         setEntries(list);
         if (USE_SWR) setCached("appimages", list);
       })
-      .catch((e: unknown) => setError(normalizeGuiError(e)));
+      .catch((e: unknown) => {
+        if (mountedRef.current) setError(normalizeGuiError(e));
+      });
   }
 
   useEffect(() => {
@@ -66,7 +79,7 @@ export function AppImageScreen() {
 
   const onIntegrate = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!path.trim()) return;
+    if (readonly || !path.trim()) return;
     void perform(
       () => integrateAppImage(path.trim(), localName.trim() || null),
       (entry) => `Integrated ${entry.name} (${entry.id})`,
@@ -75,9 +88,18 @@ export function AppImageScreen() {
 
   const onInstall = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!url.trim()) return;
+    if (readonly || !url.trim()) return;
+    const trimmedSha = sha256.trim();
+    if (!allowUnverified && !SHA256_RE.test(trimmedSha)) {
+      setError({
+        code: "invalid_sha256",
+        message: "SHA-256 checksum must be exactly 64 hexadecimal characters",
+        hint: "Paste the 64-character hex digest from the release page, or explicitly opt out",
+      });
+      return;
+    }
     void perform(
-      () => installAppImage(url.trim(), sha256.trim() || null, allowUnverified, urlName.trim() || null),
+      () => installAppImage(url.trim(), trimmedSha || null, allowUnverified, urlName.trim() || null),
       (entry) => `Installed ${entry.name} (${entry.id})`,
     );
   };
@@ -114,6 +136,8 @@ export function AppImageScreen() {
     confirmLabel: "Remove",
   };
 
+  const disabled = busy || readonly;
+
   return (
     <div className="mx-auto h-full max-w-3xl overflow-y-auto px-4 py-4">
       <h2 className="text-sm font-semibold">AppImages</h2>
@@ -121,6 +145,12 @@ export function AppImageScreen() {
         Integrate a file you already have. The AppImage is never executed during integration;
         SHA-256 is required for URL installs. Needs squashfs-tools.
       </p>
+
+      {readonly && (
+        <div className="mt-3">
+          <QuickHint text="readonly mode is enabled — AppImage integration, URL install, and removal are disabled (behavior.readonly in config)" />
+        </div>
+      )}
 
       {error !== null && (
         <div className="mt-3">
@@ -165,7 +195,7 @@ export function AppImageScreen() {
           </div>
           <button
             type="submit"
-            disabled={busy || !path.trim()}
+            disabled={disabled || !path.trim()}
             className="h-8 cursor-pointer rounded border border-border bg-card px-3 text-xs disabled:opacity-50"
           >
             Integrate
@@ -233,7 +263,7 @@ export function AppImageScreen() {
             </label>
             <button
               type="submit"
-              disabled={busy || !url.trim() || (!sha256.trim() && !allowUnverified)}
+              disabled={disabled || !url.trim() || (!sha256.trim() && !allowUnverified)}
               className="h-8 cursor-pointer rounded border border-border bg-card px-3 text-xs disabled:opacity-50"
             >
               Install
@@ -265,7 +295,7 @@ export function AppImageScreen() {
                 <button
                   type="button"
                   aria-label={`Remove ${entry.name}`}
-                  disabled={busy}
+                  disabled={disabled}
                   onClick={() => onRemove(entry)}
                   className="h-8 cursor-pointer rounded border border-border bg-card px-2 text-xs disabled:opacity-50"
                 >

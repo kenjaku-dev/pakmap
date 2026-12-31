@@ -104,9 +104,25 @@ fn prebuildIndexHtml(
     try out.writer.writeAll(html_owned[0..after_head]);
     try out.writer.writeAll("<script>");
     if (theme_override) |ov| {
-        try out.writer.print("window.__PAKMAP_THEME_OVERRIDE={f};", .{std.json.fmt(ov, .{})});
+        const ov_json = try std.fmt.allocPrint(allocator, "{f}", .{std.json.fmt(ov, .{})});
+        defer allocator.free(ov_json);
+        try out.writer.writeAll("window.__PAKMAP_THEME_OVERRIDE=");
+        for (ov_json) |b| switch (b) {
+            '<' => try out.writer.writeAll("\\u003c"),
+            '>' => try out.writer.writeAll("\\u003e"),
+            '&' => try out.writer.writeAll("\\u0026"),
+            else => try out.writer.writeByte(b),
+        };
+        try out.writer.writeByte(';');
     }
-    try out.writer.print("window.__PAKMAP_BOOT__={s};</script>", .{boot_json});
+    try out.writer.writeAll("window.__PAKMAP_BOOT__=");
+    for (boot_json) |b| switch (b) {
+        '<' => try out.writer.writeAll("\\u003c"),
+        '>' => try out.writer.writeAll("\\u003e"),
+        '&' => try out.writer.writeAll("\\u0026"),
+        else => try out.writer.writeByte(b),
+    };
+    try out.writer.writeAll(";</script>");
     try out.writer.writeAll("<script src=\"webui.js\"></script>");
     try out.writer.writeAll(html_owned[after_head..]);
     return try out.toOwnedSlice();

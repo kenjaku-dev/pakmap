@@ -135,7 +135,7 @@ export default function App() {
   const settingsCtl = useSettings(() => {
     void getConfigFlags().then((f) => setReadonly(f.readonly));
     search.reloadSummary();
-  });
+  }, settingsOpen);
 
   const flashToast = useCallback((msg: string) => {
     setToast(msg);
@@ -156,21 +156,30 @@ export default function App() {
 
   // Resizable split handle pointer drag (desktop >= 1020px container)
   const draggingRef = useRef(false);
+  const cleanupResizeRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanupResizeRef.current?.(), []);
+
   const startDetailResize = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       e.preventDefault();
+      cleanupResizeRef.current?.();
       draggingRef.current = true;
       const startX = e.clientX;
       const startW = detailWidth;
       const onMove = (ev: PointerEvent) => {
         if (!draggingRef.current) return;
-        const next = Math.max(320, Math.min(640, startW + (startX - ev.clientX)));
+        const maxW = Math.max(320, Math.min(640, window.innerWidth - 360));
+        const next = Math.max(320, Math.min(maxW, startW + (startX - ev.clientX)));
         setDetailWidth(next);
       };
-      const onUp = () => {
+      const cleanup = () => {
         draggingRef.current = false;
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
+        cleanupResizeRef.current = null;
+      };
+      const onUp = () => {
+        cleanup();
         setDetailWidth((cur) => {
           try {
             localStorage.setItem(DETAIL_WIDTH_KEY, String(Math.round(cur)));
@@ -180,6 +189,7 @@ export default function App() {
           return cur;
         });
       };
+      cleanupResizeRef.current = cleanup;
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
     },
@@ -264,7 +274,9 @@ export default function App() {
     };
   }, []);
 
-  const opBusy = ops.state.op !== null && ops.state.op.status === "running";
+  const opBusy =
+    ops.state.op !== null &&
+    (ops.state.op.status === "running" || ops.state.op.status === "canceling");
 
   useEffect(() => setSelection(null), [search.state.generation]);
 
@@ -302,8 +314,7 @@ export default function App() {
   const searchForTerm = useCallback(
     (term: string) => {
       setTab("search");
-      search.setQuery(term);
-      window.setTimeout(() => search.run(), 0);
+      search.run(term);
     },
     [search],
   );
@@ -375,8 +386,14 @@ export default function App() {
       } else if (e.key === "Escape" && !typing && selection !== null) {
         setSelection(null);
       } else if (e.key === "Enter" && selection !== null) {
-        e.preventDefault();
-        document.querySelector<HTMLElement>('aside[aria-label="Package detail"]')?.focus();
+        const searchEdited =
+          document.activeElement instanceof HTMLInputElement &&
+          document.activeElement.getAttribute("aria-label") === "Search packages" &&
+          document.activeElement.value.trim() !== search.state.query.trim();
+        if (!searchEdited) {
+          e.preventDefault();
+          document.querySelector<HTMLElement>('aside[aria-label="Package detail"]')?.focus();
+        }
       } else if (
         e.key === "i" &&
         !typing &&
@@ -399,7 +416,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move, selection, picked, tab, settingsOpen, readonly, opBusy, requestAction, flashToast, theme]);
+  }, [move, selection, picked, tab, settingsOpen, readonly, opBusy, requestAction, flashToast, theme, search.state.query]);
 
   const confirmRequested = useCallback(() => {
     if (pending === null) return;
@@ -431,10 +448,11 @@ export default function App() {
     () => ({
       requestAction,
       readonly,
+      busy: opBusy,
       onInspectOrphans: inspectOrphansInSearch,
       onCountChange: setUpdatesBadge,
     }),
-    [requestAction, readonly, inspectOrphansInSearch],
+    [requestAction, readonly, opBusy, inspectOrphansInSearch],
   );
 
   const currentPaletteLabel =
@@ -842,7 +860,7 @@ export default function App() {
             className="min-h-0 flex-1 overflow-hidden"
           >
             <Suspense fallback={<ScreenFallback />}>
-              <AppImageScreen />
+              <AppImageScreen readonly={readonly} />
             </Suspense>
           </div>
         )}

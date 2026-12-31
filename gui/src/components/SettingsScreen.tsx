@@ -5,7 +5,7 @@
 // banner. DANGER rows are always visible — grouped "Advanced" is last, never
 // hidden. gui.theme is locked by the config override (D1): the row shows the
 // lock and the only editor is "Set back to device".
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { AlertTriangle, Copy, RotateCcw, X } from "lucide-react";
 import type { ReactNode } from "react";
 import {
@@ -232,7 +232,7 @@ function PathFooter({ ctl }: { ctl: SettingsController }) {
 
 /* --------------------------------- row ---------------------------------- */
 
-function SettingsRow({ entry, ctl }: { entry: SettingsEntry; ctl: SettingsController }) {
+const SettingsRow = memo(function SettingsRow({ entry, ctl }: { entry: SettingsEntry; ctl: SettingsController }) {
   const err = ctl.rowErrors[entry.key] ?? null;
   const busy = ctl.busyKey === entry.key;
   const custom = isCustomized(entry);
@@ -297,7 +297,7 @@ function SettingsRow({ entry, ctl }: { entry: SettingsEntry; ctl: SettingsContro
       )}
     </div>
   );
-}
+});
 
 function DangerCopy({ entry }: { entry: SettingsEntry }) {
   const copy = DANGER_COPY[entry.key] ?? RISK_BY_KIND[entry.danger];

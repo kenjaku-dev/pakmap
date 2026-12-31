@@ -37,7 +37,7 @@ export const WRITE_TARGET_LABELS: Record<SettingsTargetState, string> = {
 const isMissingUserFileRefusal = (message: string): boolean =>
   message.includes("does not exist") && !message.includes("project");
 
-export function useSettings(onChanged?: () => void) {
+export function useSettings(onChanged?: () => void, enabled = true) {
   const [data, setData] = useState<EffectiveConfig | null>(null);
   const [loadError, setLoadError] = useState<GuiError | null>(null);
   const [query, setQuery] = useState("");
@@ -52,6 +52,7 @@ export function useSettings(onChanged?: () => void) {
     getEffectiveConfig()
       .then((d) => {
         setData(d);
+        setLoadError(null);
         setRowErrors({});
         setConflict(false);
         setTarget((t) => (t === "project" && d.project_path === null ? "user" : t));
@@ -59,9 +60,12 @@ export function useSettings(onChanged?: () => void) {
       .catch((e: GuiError) => setLoadError(e));
   }, []);
 
+  // Lazy load: avoid firing a 79-key TOML read + ~25 KB IPC on app startup until
+  // Settings is actually opened (still loads immediately when `enabled = true`).
   useEffect(() => {
+    if (!enabled || data !== null) return;
     reload();
-  }, [reload]);
+  }, [enabled, data, reload]);
 
   const clearRowError = useCallback((key: string) => {
     setRowErrors((prev) => {

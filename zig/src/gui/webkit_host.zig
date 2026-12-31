@@ -38,6 +38,10 @@ const WebKitWebView = opaque {};
 const WebKitSettings = opaque {};
 const WebKitURISchemeRequest = opaque {};
 const WebKitJavascriptResult = opaque {};
+const WebKitPolicyDecision = opaque {};
+const WebKitNavigationPolicyDecision = opaque {};
+const WebKitNavigationAction = opaque {};
+const WebKitURIRequest = opaque {};
 const JSCValue = opaque {};
 
 const GSourceFunc = *const fn (?*anyopaque) callconv(.c) c_int;
@@ -99,7 +103,12 @@ extern "c" fn webkit_user_content_manager_register_script_message_handler(
 ) c_int;
 extern "c" fn webkit_web_view_new_with_user_content_manager(manager: *WebKitUserContentManager) *GtkWidget;
 extern "c" fn webkit_web_view_load_uri(web_view: *WebKitWebView, uri: [*:0]const u8) void;
+extern "c" fn webkit_web_view_get_uri(web_view: *WebKitWebView) ?[*:0]const u8;
 extern "c" fn webkit_web_view_set_background_color(web_view: *WebKitWebView, rgba: *const GdkRGBA) void;
+extern "c" fn webkit_policy_decision_ignore(decision: *WebKitPolicyDecision) void;
+extern "c" fn webkit_navigation_policy_decision_get_navigation_action(decision: *WebKitNavigationPolicyDecision) ?*WebKitNavigationAction;
+extern "c" fn webkit_navigation_action_get_request(action: *WebKitNavigationAction) ?*WebKitURIRequest;
+extern "c" fn webkit_uri_request_get_uri(request: *WebKitURIRequest) ?[*:0]const u8;
 extern "c" fn webkit_web_view_get_settings(web_view: *WebKitWebView) *WebKitSettings;
 extern "c" fn webkit_settings_set_enable_developer_extras(settings: *WebKitSettings, enabled: c_int) void;
 extern "c" fn webkit_settings_set_enable_webgl(settings: *WebKitSettings, enabled: c_int) void;
@@ -124,7 +133,31 @@ extern "c" fn jsc_value_to_string(value: *JSCValue) ?[*:0]u8;
 
 const GTK_WINDOW_TOPLEVEL: c_int = 0;
 const GTK_WIN_POS_CENTER: c_int = 1;
+const WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION: c_int = 0;
+const WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION: c_int = 1;
 const max_concurrent_workers: usize = 12;
+
+fn isAllowedOriginUri(uri: []const u8, dev_url: ?[]const u8) bool {
+    if (std.mem.startsWith(u8, uri, "pakmap://app/")) return true;
+    if (std.mem.eql(u8, uri, "pakmap://app")) return true;
+    if (dev_url) |du| {
+        if (du.len > 0 and std.mem.startsWith(u8, uri, du)) return true;
+    }
+    return false;
+}
+
+/// Write JSON safely into an inline `<script>` block so untrusted config strings
+/// can never break out via `</script>`, `<!--`, or HTML entities (`CWE-79`).
+fn writeJsonForInlineScript(writer: anytype, json_bytes: []const u8) !void {
+    for (json_bytes) |b| {
+        switch (b) {
+            '<' => try writer.writeAll("\\u003c"),
+            '>' => try writer.writeAll("\\u003e"),
+            '&' => try writer.writeAll("\\u0026"),
+            else => try writer.writeByte(b),
+        }
+    }
+}
 
 // ---- Wire protocol & host context ------------------------------------------
 
@@ -199,6 +232,8 @@ const HostCtx = struct {
     io: Io,
     state: *service.GuiState,
     webview: ?*WebKitWebView = null,
+    dev_url: ?[]const u8 = null,
+    devtools_enabled: bool = false,
     rendered_index_html: ?[]u8 = null,
     boot_ns: i128,
     profile_enabled: bool = false,
@@ -397,13 +432,67 @@ fn prebuildIndexHtml(
     errdefer out.deinit();
 
     try out.writer.writeAll(html_owned[0..after_head]);
+    try out.writer.writeAll(
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self' pakmap:; script-src 'self' pakmap: 'unsafe-inline'; style-src 'self' pakmap: 'unsafe-inline'; img-src 'self' pakmap: data:; connect-src 'self' pakmap:; object-src 'none'; base-uri 'self'; form-action 'self'\">",
+    );
     try out.writer.writeAll("<script>");
     if (theme_override) |ov| {
-        try out.writer.print("window.__PAKMAP_THEME_OVERRIDE={f};", .{std.json.fmt(ov, .{})});
+        const ov_json = try std.fmt.allocPrint(allocator, "{f}", .{std.json.fmt(ov, .{})});
+        defer allocator.free(ov_json);
+        try out.writer.writeAll("window.__PAKMAP_THEME_OVERRIDE=");
+        try writeJsonForInlineScript(&out.writer, ov_json);
+        try out.writer.writeByte(';');
     }
-    try out.writer.print("window.__PAKMAP_BOOT__={s};</script>", .{boot_json});
+    try out.writer.writeAll("window.__PAKMAP_BOOT__=");
+    try writeJsonForInlineScript(&out.writer, boot_json);
+    try out.writer.writeAll(";</script>");
     try out.writer.writeAll(html_owned[after_head..]);
     return try out.toOwnedSlice();
+}
+
+fn onDecidePolicy(
+    _: *WebKitWebView,
+    decision: *WebKitPolicyDecision,
+    decision_type: c_int,
+    user_data: ?*anyopaque,
+) callconv(.c) c_int {
+    const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return 0));
+    if (decision_type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+        webkit_policy_decision_ignore(decision);
+        return 1;
+    }
+    if (decision_type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
+        const nav_dec: *WebKitNavigationPolicyDecision = @ptrCast(decision);
+        const action = webkit_navigation_policy_decision_get_navigation_action(nav_dec) orelse {
+            webkit_policy_decision_ignore(decision);
+            return 1;
+        };
+        const req = webkit_navigation_action_get_request(action) orelse {
+            webkit_policy_decision_ignore(decision);
+            return 1;
+        };
+        const uri_c = webkit_uri_request_get_uri(req) orelse {
+            webkit_policy_decision_ignore(decision);
+            return 1;
+        };
+        const uri = std.mem.span(uri_c);
+        if (!isAllowedOriginUri(uri, host.dev_url)) {
+            webkit_policy_decision_ignore(decision);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+fn onContextMenu(
+    _: *WebKitWebView,
+    _: ?*anyopaque,
+    _: ?*anyopaque,
+    _: ?*anyopaque,
+    user_data: ?*anyopaque,
+) callconv(.c) c_int {
+    const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return 1));
+    return if (host.devtools_enabled) 0 else 1;
 }
 
 fn finishUriSchemeNotFound(request: *WebKitURISchemeRequest) void {
@@ -455,6 +544,12 @@ fn onScriptMessage(
 ) callconv(.c) void {
     const host: *HostCtx = @ptrCast(@alignCast(user_data orelse return));
     if (host.closing.load(.acquire)) return;
+
+    // Defense-in-depth: refuse any RPC if the active WebView URI is outside our trusted origin.
+    if (host.webview) |wv| {
+        const cur_uri = if (webkit_web_view_get_uri(wv)) |u| std.mem.span(u) else "";
+        if (!isAllowedOriginUri(cur_uri, host.dev_url)) return;
+    }
 
     const js_val = webkit_javascript_result_get_js_value(js_result) orelse return;
     const c_str = jsc_value_to_string(js_val) orelse return;
@@ -636,6 +731,8 @@ pub fn runGui(
         .allocator = allocator,
         .io = io,
         .state = &state,
+        .dev_url = dev_url,
+        .devtools_enabled = devtools_enabled,
         .rendered_index_html = rendered_index,
         .boot_ns = boot_ns,
         .profile_enabled = profile_enabled,
@@ -670,6 +767,8 @@ pub fn runGui(
     const webview_widget = webkit_web_view_new_with_user_content_manager(ucm);
     const webview: *WebKitWebView = @ptrCast(webview_widget);
     host.webview = webview;
+    _ = g_signal_connect_data(webview_widget, "decide-policy", @ptrCast(&onDecidePolicy), &host, null, 0);
+    _ = g_signal_connect_data(webview_widget, "context-menu", @ptrCast(&onContextMenu), &host, null, 0);
 
     // Match initial theme background immediately for zero white/black flash.
     const is_light = if (snap.theme_override) |ov| std.mem.eql(u8, ov, "light") else false;

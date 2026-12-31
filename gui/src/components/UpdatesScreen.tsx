@@ -18,6 +18,8 @@ export interface UpdatesApi {
     confirm: { title: string; body: string[]; danger?: boolean; confirmLabel: string },
   ) => void;
   readonly: boolean;
+  /** true while another mutating op is running or canceling */
+  busy?: boolean;
   /** jump to the Search tab filtered to local orphans */
   onInspectOrphans?: () => void;
   /** sync live update count back to navigation badge */
@@ -56,7 +58,23 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
       }
       setError(null);
 
-      if (force || !cachedU || cachedU.stale) {
+      const needUpdates = force || !cachedU || cachedU.stale;
+      const needStats = force || !cachedS || cachedS.stale;
+
+      const fetchStats = () => {
+        if (!live || !needStats) return;
+        getStats()
+          .then((s) => {
+            if (!live) return;
+            setStats(s);
+            if (USE_SWR) setCached("stats", s);
+          })
+          .catch(() => {
+            /* stats chip row is additive — never blocks updates */
+          });
+      };
+
+      if (needUpdates) {
         getUpdates(force)
           .then((u) => {
             if (!live) return;
@@ -69,22 +87,14 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
           })
           .finally(() => {
             if (live) setRechecking(false);
+            // Chain stats right after updates so backend reuses the fresh AUR
+            // check count instead of hitting aur.archlinux.org twice in parallel.
+            fetchStats();
           });
       } else {
         api.onCountChange?.(cachedU.value.repo.length + cachedU.value.aur.length);
         setRechecking(false);
-      }
-
-      if (force || !cachedS || cachedS.stale) {
-        getStats()
-          .then((s) => {
-            if (!live) return;
-            setStats(s);
-            if (USE_SWR) setCached("stats", s);
-          })
-          .catch(() => {
-            /* stats chip row is additive — never blocks updates */
-          });
+        fetchStats();
       }
       return () => {
         live = false;
@@ -129,6 +139,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
   const aurCount = data.aur.length;
   const total = repoCount + aurCount;
   const ro = api.readonly;
+  const actionDisabled = ro || Boolean(api.busy);
 
   return (
     <div className="mx-auto h-full max-w-4xl overflow-y-auto px-5 py-5">
@@ -159,7 +170,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
           </button>
           <button
             type="button"
-            disabled={ro || total === 0}
+            disabled={actionDisabled || total === 0}
             onClick={() =>
               api.requestAction(
                 { kind: "upgrade" },
@@ -180,7 +191,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
           </button>
           <button
             type="button"
-            disabled={ro}
+            disabled={actionDisabled}
             onClick={() =>
               api.requestAction(
                 { kind: "refresh" },
@@ -198,7 +209,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
           {data.orphans.length > 0 && (
             <button
               type="button"
-              disabled={ro}
+              disabled={actionDisabled}
               onClick={() =>
                 api.requestAction(
                   { kind: "remove_orphans" },
@@ -220,7 +231,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
           )}
           <button
             type="button"
-            disabled={ro}
+            disabled={actionDisabled}
             onClick={() =>
               api.requestAction(
                 { kind: "clean", args: {} },
@@ -355,7 +366,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                   )}
                   <button
                     type="button"
-                    disabled={ro}
+                    disabled={actionDisabled}
                     aria-label={`Update ${u.name}`}
                     onClick={() =>
                       api.requestAction(
@@ -408,7 +419,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                   )}
                   <button
                     type="button"
-                    disabled={ro}
+                    disabled={actionDisabled}
                     aria-label={`Build & update ${u.name}`}
                     onClick={() =>
                       api.requestAction(
@@ -466,7 +477,7 @@ export function UpdatesScreen({ api }: { api: UpdatesApi }) {
                 </span>
                 <button
                   type="button"
-                  disabled={ro}
+                  disabled={actionDisabled}
                   aria-label={`Remove orphan ${name}`}
                   onClick={() =>
                     api.requestAction(

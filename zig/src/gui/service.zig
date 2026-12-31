@@ -47,6 +47,8 @@ pub const GuiState = struct {
     environ_map: *const std.process.Environ.Map,
     active_search: std.atomic.Value(u64) = .init(0),
     aur_checked_at: std.atomic.Value(i64) = .init(0),
+    aur_updates_count: std.atomic.Value(usize) = .init(0),
+    aur_updates_at_ns: std.atomic.Value(i64) = .init(0),
     note_mutex: Io.Mutex = .init,
     maintenance_note: ?[]u8 = null,
     cfg_mutex: Io.Mutex = .init,
@@ -309,6 +311,18 @@ fn stringifyAlloc(allocator: std.mem.Allocator, value: anytype) ![]u8 {
     return try out.toOwnedSlice();
 }
 
+/// Write JSON safely inside an inline `<script>` tag (`CWE-79` breakout guard).
+pub fn writeJsonForInlineScript(writer: anytype, json_bytes: []const u8) !void {
+    for (json_bytes) |b| {
+        switch (b) {
+            '<' => try writer.writeAll("\\u003c"),
+            '>' => try writer.writeAll("\\u003e"),
+            '&' => try writer.writeAll("\\u0026"),
+            else => try writer.writeByte(b),
+        }
+    }
+}
+
 pub fn makeOkJson(allocator: std.mem.Allocator, result: anytype) ![]u8 {
     return stringifyAlloc(allocator, .{ .ok = true, .result = result });
 }
@@ -394,12 +408,12 @@ fn fetchPkgbuildLatest(allocator: std.mem.Allocator, io: Io, dir: []const u8, na
     };
     const timeout_ms: u64 = 60 * 1000;
     if (has_git) {
-        const st = process.statusNullBounded(io, &.{ "git", "-C", dir, "pull", "--ff-only" }, timeout_ms);
+        const st = process.statusNullBounded(io, &.{ "git", "-c", "protocol.file.allow=never", "-C", dir, "pull", "--ff-only" }, timeout_ms);
         return if (st) |s| s.success() else false;
     } else {
         const url = std.fmt.allocPrint(allocator, "https://aur.archlinux.org/{s}.git", .{name}) catch return false;
         defer allocator.free(url);
-        const st = process.statusNullBounded(io, &.{ "git", "clone", "--depth", "1", "--", url, dir }, timeout_ms);
+        const st = process.statusNullBounded(io, &.{ "git", "-c", "protocol.file.allow=never", "clone", "--depth", "1", "--", url, dir }, timeout_ms);
         return if (st) |s| s.success() else false;
     }
 }
@@ -454,7 +468,9 @@ const OpThreadArgs = struct {
     fn run(self: *OpThreadArgs) void {
         const a = self.allocator;
         defer {
-            // Any mutating op invalidates cached search/info/updates/stats and ALPM index.
+            // Release single-active-op lock & invalidate cached search/info/updates/stats and ALPM index.
+            self.state.ops_state.endActiveOp(self.op_id);
+            self.state.aur_updates_at_ns.store(0, .release);
             self.state.cache.invalidateAll();
             self.state.alpm_index.invalidate();
             self.flag.release(a);
@@ -908,7 +924,10 @@ pub fn dispatch(
         if (updates_mod.checkAurUpdatesForForeigns(allocator, state.io, &http_client, foreign_slice, aur_cfg)) |a_val| {
             var rep = a_val;
             defer rep.deinit(allocator);
-            state.aur_checked_at.store(epochNowSecs(state.io), .release);
+            const now_s = epochNowSecs(state.io);
+            state.aur_checked_at.store(now_s, .release);
+            state.aur_updates_count.store(rep.updates.items.len, .release);
+            state.aur_updates_at_ns.store(now_s, .release);
             if (rep.aur_err) |ae| {
                 aur_err = try allocator.dupe(u8, ae);
             }
@@ -982,14 +1001,24 @@ pub fn dispatch(
         } else |_| {}
 
         const foreign_slice: []const updates_mod.ForeignPkg = if (snap_opt) |*s| s.foreign_pkgs.items else &.{};
-        var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
-        defer http_client.deinit();
-        if (updates_mod.checkAurUpdatesForForeigns(allocator, state.io, &http_client, foreign_slice, aur_cfg)) |rep_val| {
-            var rep = rep_val;
-            defer rep.deinit(allocator);
-            st.updates_aur = rep.updates.items.len;
-            state.aur_checked_at.store(epochNowSecs(state.io), .release);
-        } else |_| {}
+        const now_s = epochNowSecs(state.io);
+        const last_aur_s = state.aur_updates_at_ns.load(.acquire);
+        if (last_aur_s > 0 and now_s >= last_aur_s and (now_s - last_aur_s) < 60) {
+            // Reuse fresh AUR update count gathered by concurrent/recent `get_updates`
+            // to avoid hitting aur.archlinux.org twice when opening the Updates tab.
+            st.updates_aur = state.aur_updates_count.load(.acquire);
+        } else {
+            var http_client: http.Client = .{ .allocator = allocator, .io = state.io };
+            defer http_client.deinit();
+            if (updates_mod.checkAurUpdatesForForeigns(allocator, state.io, &http_client, foreign_slice, aur_cfg)) |rep_val| {
+                var rep = rep_val;
+                defer rep.deinit(allocator);
+                st.updates_aur = rep.updates.items.len;
+                state.aur_checked_at.store(now_s, .release);
+                state.aur_updates_count.store(rep.updates.items.len, .release);
+                state.aur_updates_at_ns.store(now_s, .release);
+            } else |_| {}
+        }
         if (cfg.behavior.flatpak_enabled and !state.skipLive()) {
             var inst: std.ArrayList(model.Package) = sources.listInstalledCached(allocator, state.io, state.environ_map) catch .empty;
             st.flatpak_installed = inst.items.len;
@@ -1292,8 +1321,18 @@ pub fn dispatch(
     if (std.mem.eql(u8, method, "run_op")) {
         const op_req = params.op orelse return makeErrJson(allocator, "invalid-params", "missing 'op'", null);
         const em = emitter orelse return makeErrJson(allocator, "op_failed", "operation streaming requires an active event channel", null);
-        const alloc_op = try state.ops_state.allocOp();
-        errdefer alloc_op.flag.release(state.allocator);
+        const alloc_op = (try state.ops_state.tryAllocActiveOp()) orelse {
+            return makeErrJson(
+                allocator,
+                "op_in_progress",
+                "another package operation is already running",
+                "wait for the active operation to finish or cancel it before starting another",
+            );
+        };
+        errdefer {
+            state.ops_state.endActiveOp(alloc_op.op_id);
+            alloc_op.flag.release(state.allocator);
+        }
 
         const targs = try state.allocator.create(OpThreadArgs);
         errdefer state.allocator.destroy(targs);
@@ -1378,6 +1417,17 @@ test "gui.service: config_flags, effective_config (79 keys), open_package_url ga
     const upd_second = try dispatch(gpa, &st, "get_updates", .{}, null);
     defer gpa.free(upd_second);
     try std.testing.expectEqualStrings(upd_first, upd_second);
+
+    // 7. writeJsonForInlineScript neutralizes </script> and HTML comment breakouts (CWE-79)
+    var esc_buf: std.Io.Writer.Allocating = .init(gpa);
+    defer esc_buf.deinit();
+    try writeJsonForInlineScript(&esc_buf.writer, "\"</script><img src=x onerror=alert(1)>&\"");
+    const escaped = esc_buf.written();
+    try std.testing.expect(std.mem.indexOf(u8, escaped, "</script>") == null);
+    try std.testing.expect(std.mem.indexOf(u8, escaped, "<") == null);
+    try std.testing.expect(std.mem.indexOf(u8, escaped, ">") == null);
+    try std.testing.expect(std.mem.indexOf(u8, escaped, "&") == null);
+    try std.testing.expect(std.mem.indexOf(u8, escaped, "\\u003c/script\\u003e") != null);
 }
 
 test {

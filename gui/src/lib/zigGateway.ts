@@ -103,16 +103,36 @@ function trimEarlyMap<V>(map: Map<number, V>): void {
   }
 }
 
+function defineBridgeGlobal(name: "__PAKMAP_REPLY__" | "__PAKMAP_PUSH__", fn: unknown): void {
+  if (typeof window === "undefined") return;
+  if (import.meta.env.MODE === "test") {
+    (window as unknown as Record<string, unknown>)[name] = fn;
+    return;
+  }
+  const desc = Object.getOwnPropertyDescriptor(window, name);
+  if (desc && desc.configurable === false) return;
+  try {
+    Object.defineProperty(window, name, {
+      value: fn,
+      writable: false,
+      configurable: false,
+      enumerable: false,
+    });
+  } catch {
+    (window as unknown as Record<string, unknown>)[name] = fn;
+  }
+}
+
 function installPushDispatcher(): void {
   if (typeof window === "undefined") return;
-  window.__PAKMAP_REPLY__ = (id: number, rawOrEnvelope: unknown) => {
+  defineBridgeGlobal("__PAKMAP_REPLY__", (id: number, rawOrEnvelope: unknown) => {
     const entry = pendingWebKitReplies.get(id);
     if (!entry) return;
     clearTimeout(entry.timer);
     pendingWebKitReplies.delete(id);
     entry.resolve(rawOrEnvelope);
-  };
-  window.__PAKMAP_PUSH__ = (eventName: string, payload: unknown) => {
+  });
+  defineBridgeGlobal("__PAKMAP_PUSH__", (eventName: string, payload: unknown) => {
     if (eventName === "search_stage" && payload && typeof payload === "object") {
       const ev = payload as SearchEvent;
       const sink = searchSinks.get(ev.generation);
@@ -151,7 +171,7 @@ function installPushDispatcher(): void {
     if (eventName === "maintenance_note" && typeof payload === "string" && payload.length > 0) {
       for (const fn of maintenanceListeners) fn(payload);
     }
-  };
+  });
 }
 
 installPushDispatcher();

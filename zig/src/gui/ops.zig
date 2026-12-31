@@ -145,11 +145,12 @@ pub const CancelFlag = struct {
     }
 };
 
-/// Tracks operation IDs and phase-boundary cancel flags.
+/// Tracks operation IDs, single-active-op enforcement, and phase-boundary cancel flags.
 pub const OpsState = struct {
     allocator: std.mem.Allocator,
     io: Io,
     next_id: std.atomic.Value(u64) = .init(0),
+    active_op: std.atomic.Value(u64) = .init(0),
     mutex: Io.Mutex = .init,
     entries: std.ArrayList(Entry) = .empty,
 
@@ -169,10 +170,31 @@ pub const OpsState = struct {
             e.flag.release(self.allocator);
         }
         self.entries.deinit(self.allocator);
+        self.active_op.store(0, .release);
         self.mutex.unlock(self.io);
     }
 
-    pub fn allocOp(self: *OpsState) !struct { op_id: u64, flag: *CancelFlag } {
+    pub const AllocatedOp = struct {
+        op_id: u64,
+        flag: *CancelFlag,
+    };
+
+    /// Atomically claim the single active-operation slot (returns `null` if another op is live).
+    pub fn tryAllocActiveOp(self: *OpsState) !?AllocatedOp {
+        if (self.active_op.cmpxchgStrong(0, std.math.maxInt(u64), .acq_rel, .acquire) != null) {
+            return null;
+        }
+        errdefer self.active_op.store(0, .release);
+        const res = try self.allocOp();
+        self.active_op.store(res.op_id, .release);
+        return res;
+    }
+
+    pub fn endActiveOp(self: *OpsState, op_id: u64) void {
+        _ = self.active_op.cmpxchgStrong(op_id, 0, .acq_rel, .acquire);
+    }
+
+    pub fn allocOp(self: *OpsState) !AllocatedOp {
         const op_id = self.next_id.fetchAdd(1, .monotonic) + 1;
         const flag = try CancelFlag.create(self.allocator);
         errdefer flag.release(self.allocator);
@@ -577,7 +599,11 @@ pub fn executeOpSync(
             safety_names.validatePackageName(p.name) catch continue;
             cmd.append(allocator, p.name) catch break;
         }
-        sink.sendProgress(allocator, op_id, "prepare", std.fmt.bufPrint(&msg_buf, "removing {d} orphan(s)", .{orphs.items.len}) catch "removing orphans");
+        if (cmd.items.len <= 4) {
+            sink.sendProgress(allocator, op_id, "prepare", "no valid orphan targets to remove");
+            return sink.sendDoneOk(allocator, op_id, 0);
+        }
+        sink.sendProgress(allocator, op_id, "prepare", std.fmt.bufPrint(&msg_buf, "removing {d} orphan(s)", .{cmd.items.len - 4}) catch "removing orphans");
         runEscalated(allocator, io, environ_map, cmd.items, op_id, "remove", sink);
         return;
     }
@@ -652,10 +678,10 @@ pub fn executeOpSync(
             });
         }
         const app_id = args.app_id orelse return sink.sendDoneErr(allocator, op_id, null, invalidNameErr("", &err_buf));
-        safety_names.validatePackageName(app_id) catch return sink.sendDoneErr(allocator, op_id, null, invalidNameErr(app_id, &err_buf));
+        const valid_id = sources.validateAppId(app_id) catch return sink.sendDoneErr(allocator, op_id, null, invalidNameErr(app_id, &err_buf));
         const verb: []const u8 = if (is_inst) "install" else "remove";
-        sink.sendProgress(allocator, op_id, "flatpak", std.fmt.bufPrint(&msg_buf, "flatpak {s} {s} (user scope)", .{ verb, app_id }) catch "flatpak");
-        var res = spawnStreamedOnce(allocator, io, &.{ "flatpak", verb, "--user", "--noninteractive", app_id }, null, op_id, "flatpak", sink) catch {
+        sink.sendProgress(allocator, op_id, "flatpak", std.fmt.bufPrint(&msg_buf, "flatpak {s} {s} (user scope)", .{ verb, valid_id }) catch "flatpak");
+        var res = spawnStreamedOnce(allocator, io, &.{ "flatpak", verb, "--user", "--noninteractive", "--", valid_id }, null, op_id, "flatpak", sink) catch {
             return sink.sendDoneErr(allocator, op_id, null, .{ .code = "op_failed", .message = "failed to spawn flatpak" });
         };
         defer res.deinit(allocator);
@@ -713,12 +739,12 @@ pub fn executeOpSync(
         };
 
         const clone_ok = if (has_git) blk: {
-            const st = process.statusNullBounded(io, &.{ "git", "-C", clone_dir, "pull", "--ff-only" }, process.clone_timeout_ms);
+            const st = process.statusNullBounded(io, &.{ "git", "-c", "protocol.file.allow=never", "-C", clone_dir, "pull", "--ff-only" }, process.clone_timeout_ms);
             break :blk if (st) |s| s.success() else false;
         } else blk: {
             const url = std.fmt.allocPrint(allocator, "https://aur.archlinux.org/{s}.git", .{name}) catch break :blk false;
             defer allocator.free(url);
-            const st = process.statusNullBounded(io, &.{ "git", "clone", "--", url, clone_dir }, process.clone_timeout_ms);
+            const st = process.statusNullBounded(io, &.{ "git", "-c", "protocol.file.allow=never", "clone", "--", url, clone_dir }, process.clone_timeout_ms);
             break :blk if (st) |s| s.success() else false;
         };
         if (!clone_ok) {
@@ -728,6 +754,21 @@ pub fn executeOpSync(
                 .hint = "check connectivity to aur.archlinux.org and retry",
             });
         }
+
+        // Remove any stale `.pkg.tar.*` artifacts left over from earlier builds so
+        // `pacman -U` only installs packages produced by THIS build.
+        if (findBuiltPackages(allocator, io, clone_dir)) |stale_val| {
+            var stale = stale_val;
+            defer {
+                for (stale.items) |p| allocator.free(p);
+                stale.deinit(allocator);
+            }
+            for (stale.items) |old_pkg| {
+                const pz = allocator.dupeSentinel(u8, old_pkg, 0) catch continue;
+                defer allocator.free(pz);
+                _ = linux.unlink(pz.ptr);
+            }
+        } else |_| {}
 
         // Phase 2: unprivileged makepkg
         if (cancel_flag.isSet()) return sink.sendDoneErr(allocator, op_id, null, canceledErr());
@@ -805,18 +846,27 @@ test "gui.ops: classifyOpFailure covers all 6 documented failure classes" {
     try std.testing.expectEqualStrings("something odd happened", e6.message);
 }
 
-test "gui.ops: OpsState alloc/cancel/drop lifecycle leaks 0 bytes" {
+test "gui.ops: OpsState single-active-op lock & alloc/cancel/drop lifecycle leaks 0 bytes" {
     const gpa = std.testing.allocator;
     const io = std.testing.io;
     var st = OpsState.init(gpa, io);
     defer st.deinit();
 
-    const a = try st.allocOp();
+    const a = (try st.tryAllocActiveOp()) orelse return error.ExpectedOp;
     defer a.flag.release(gpa);
+    // Second concurrent mutating op MUST be refused until the first ends.
+    try std.testing.expect((try st.tryAllocActiveOp()) == null);
     try std.testing.expect(!a.flag.isSet());
     try std.testing.expect(st.cancel(a.op_id));
     try std.testing.expect(a.flag.isSet());
     try std.testing.expect(!st.cancel(9999));
+    st.endActiveOp(a.op_id);
     st.drop(a.op_id);
     try std.testing.expect(!st.cancel(a.op_id));
+
+    // After release, a new operation succeeds cleanly.
+    const b = (try st.tryAllocActiveOp()) orelse return error.ExpectedSecondOp;
+    defer b.flag.release(gpa);
+    st.endActiveOp(b.op_id);
+    st.drop(b.op_id);
 }
