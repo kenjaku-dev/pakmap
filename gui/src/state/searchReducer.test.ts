@@ -166,4 +166,24 @@ describe("staged search reducer", () => {
     expect(flattenRows(s, "name", { repo: true }).map((r) => r.pkg.name)).toEqual(["b-aur"]);
     expect(flattenRows(s, "name").map((r) => r.pkg.name)).toEqual(["a-repo", "z-repo", "b-aur"]);
   });
+
+  it("deduplicates same-name packages within a leg keeping highest-priority repo first", () => {
+    let s = beginRun(initialSearchState, 1, "firefox");
+    s = stage(
+      s,
+      1,
+      "repo",
+      [
+        pkg("firefox", "cachyos-extra-v3"),
+        pkg("firefox", "extra"),
+        pkg("curl-impersonate", "cachyos-extra-v3"),
+        pkg("curl-impersonate", "extra"),
+      ],
+      1_000_020,
+    );
+    expect(s.groups.repo?.map((p) => `${p.repo}/${p.name}`)).toEqual([
+      "cachyos-extra-v3/firefox",
+      "cachyos-extra-v3/curl-impersonate",
+    ]);
+  });
 });

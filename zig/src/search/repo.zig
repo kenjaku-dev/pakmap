@@ -52,6 +52,11 @@ pub fn searchRepoWithConfig(
     var results: std.ArrayList(model.Package) = .empty;
     errdefer model.deinitPackages(allocator, &results);
 
+    // First-repo-wins deduplication matching `/etc/pacman.conf` syncdb priority order
+    // (e.g. `cachyos-extra-v3/firefox` shadows `extra/firefox`).
+    var seen = std.StringHashMap(void).init(allocator);
+    defer seen.deinit();
+
     var db_node = handle.syncdbs();
     while (db_node) |dn| : (db_node = dn.next) {
         const db: *c.alpm_db_t = @ptrCast(dn.data orelse continue);
@@ -63,6 +68,9 @@ pub fn searchRepoWithConfig(
             const pkg: *c.alpm_pkg_t = @ptrCast(pn.data orelse continue);
             const name_ptr = c.alpm_pkg_get_name(pkg) orelse continue;
             const name = std.mem.span(name_ptr);
+
+            const gop = try seen.getOrPut(name);
+            if (gop.found_existing) continue;
 
             const is_installed = c.alpm_db_get_pkg(localdb, name_ptr) != null;
             if (installed_only and !is_installed) continue;
@@ -240,6 +248,9 @@ pub fn parsePacmanSsOutput(
     var results: std.ArrayList(model.Package) = .empty;
     errdefer model.deinitPackages(allocator, &results);
 
+    var seen = std.StringHashMap(void).init(allocator);
+    defer seen.deinit();
+
     var line_list: std.ArrayList([]const u8) = .empty;
     defer line_list.deinit(allocator);
     var it = std.mem.splitScalar(u8, stdout, '\n');
@@ -277,6 +288,9 @@ pub fn parsePacmanSsOutput(
             try desc_buf.appendSlice(allocator, pt);
         }
 
+        const gop = try seen.getOrPut(name);
+        if (gop.found_existing) continue;
+
         var item = try model.Package.minimal(allocator, name, ver, repo);
         errdefer item.deinit(allocator);
         item.installed = installed;
@@ -302,12 +316,14 @@ test "searchRepo and searchLocal find pacman without leaks" {
     try std.testing.expectEqualStrings("pacman", local_res.items[0].name);
 }
 
-test "parsePacmanSsOutput handles multi-line descriptions" {
+test "parsePacmanSsOutput handles multi-line descriptions and deduplicates layered repos" {
     const gpa = std.testing.allocator;
     const sample =
-        \\extra/firefox 162.0.2-1 [installed]
+        \\cachyos-extra-v3/firefox 162.0.2-1.1 [installed]
         \\    Fast, Private & Safe
         \\    Web Browser
+        \\extra/firefox 162.0.2-1 [installed]
+        \\    Fast, Private & Safe Web Browser
         \\core/pacman 7.1.0-1
         \\    A library-based package manager
     ;
@@ -316,6 +332,8 @@ test "parsePacmanSsOutput handles multi-line descriptions" {
 
     try std.testing.expectEqual(@as(usize, 2), pkgs.items.len);
     try std.testing.expectEqualStrings("firefox", pkgs.items[0].name);
+    try std.testing.expectEqualStrings("cachyos-extra-v3", pkgs.items[0].repo);
+    try std.testing.expectEqualStrings("162.0.2-1.1", pkgs.items[0].version);
     try std.testing.expect(pkgs.items[0].installed);
     try std.testing.expectEqualStrings("Fast, Private & Safe Web Browser", pkgs.items[0].description.?);
     try std.testing.expectEqualStrings("pacman", pkgs.items[1].name);

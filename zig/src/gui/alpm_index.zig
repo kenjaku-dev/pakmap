@@ -316,7 +316,12 @@ pub const AlpmIndex = struct {
             }
         }.lt);
 
-        // 2. Load syncdbs packages (sorted by repo asc, name asc)
+        // 2. Load syncdbs packages in `/etc/pacman.conf` priority order, deduplicating by
+        //    package name so layered repos (e.g. `cachyos-extra-v3` over `extra`) only show
+        //    the highest-priority repo that `pacman -S` actually resolves.
+        var seen_sync = std.StringHashMap(void).init(self.allocator);
+        defer seen_sync.deinit();
+
         var db_node = handle.syncdbs();
         while (db_node) |dn| : (db_node = dn.next) {
             const db: *c.alpm_db_t = @ptrCast(dn.data orelse continue);
@@ -327,6 +332,9 @@ pub const AlpmIndex = struct {
             while (pnode) |pn| : (pnode = pn.next) {
                 const pkg: *c.alpm_pkg_t = @ptrCast(pn.data orelse continue);
                 const name_ptr = c.alpm_pkg_get_name(pkg) orelse continue;
+                const name_slice = std.mem.span(name_ptr);
+                const gop = try seen_sync.getOrPut(name_slice);
+                if (gop.found_existing) continue;
                 const is_inst = c.alpm_db_get_pkg(localdb, name_ptr) != null;
                 const item = pkgToCompact(aa, pkg, db_name, is_inst) catch continue;
                 try sync_pkgs.append(aa, item);

@@ -73,6 +73,19 @@ const freshGroups = (): Record<LegStage, PackageDto[] | null> => ({
   flatpak: null,
 });
 
+/** Deduplicate packages within a leg by name (first-repo-wins priority order). */
+function dedupeByName(pkgs: PackageDto[]): PackageDto[] {
+  if (pkgs.length <= 1) return pkgs;
+  const seen = new Set<string>();
+  const out: PackageDto[] = [];
+  for (const p of pkgs) {
+    if (seen.has(p.name)) continue;
+    seen.add(p.name);
+    out.push(p);
+  }
+  return out;
+}
+
 export function searchReducer(state: SearchState, action: SearchAction): SearchState {
   switch (action.type) {
     case "reset":
@@ -108,7 +121,7 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
         if (ev.packages.length > 0) {
           return {
             ...state,
-            groups: { ...freshGroups(), repo: ev.packages },
+            groups: { ...freshGroups(), repo: dedupeByName(ev.packages) },
             done: true,
             carriedDone: true,
             elapsedMs: state.startedAt === null ? null : action.at - state.startedAt,
@@ -125,7 +138,7 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
       const leg = ev.stage as LegStage;
       // Same-run late stage for an already-arrived leg replaces — within a
       // generation each leg arrives once; replace semantics are the invariant.
-      return { ...state, groups: { ...state.groups, [leg]: ev.packages } };
+      return { ...state, groups: { ...state.groups, [leg]: dedupeByName(ev.packages) } };
     }
   }
 }
